@@ -1,0 +1,24 @@
+# Roblox Studio (временные файлы, блокировки и бинарные плейсы)
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxl
+*.rbxlx
+# Если решите хранить базовую карту в Git, закомментируйте строки *.rbxl и *.rbxlx выше
+
+# Rojo / Wally / генерируемые файлы
+Packages/
+ServerPackages/
+DevPackages/
+sourcemap.json
+
+# ОС и локальные настройки IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Локальные настройки и секреты ИИ-агентов (Antigravity / Claude Code)
+.claude/settings.local.json
+CLAUDE.local.md
+.env
+.env.local
