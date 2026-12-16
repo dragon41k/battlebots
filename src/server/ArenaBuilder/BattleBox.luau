@@ -78,6 +78,18 @@ local function buildCorner(name: string, center: Vector3, neonColor: Color3, par
 	})
 end
 
+-- Грань неповёрнутой детали, смотрящая внутрь арены (против нормали стены).
+local function inwardFace(n: Vector3): Enum.NormalId
+	if n.Z > 0 then
+		return Enum.NormalId.Front -- внутрь = -Z
+	elseif n.Z < 0 then
+		return Enum.NormalId.Back -- внутрь = +Z
+	elseif n.X > 0 then
+		return Enum.NormalId.Left -- внутрь = -X
+	end
+	return Enum.NormalId.Right -- внутрь = +X
+end
+
 local function buildWalls(parent: Instance)
 	local glassHeight = A.GlassTop - A.KickplateHeight
 	local containmentHeight = A.CeilingY - A.GlassTop
@@ -105,6 +117,27 @@ local function buildWalls(parent: Instance)
 			Decor = true,
 			Parent = parent,
 		})
+
+		-- Тонкий холодный LED-контур по верху отбойника + SurfaceLight, мягко светящий на пол у стены.
+		local led = ArenaConfig.Lighting.WallLed
+		local ledStrip = make({
+			Name = `{side.name}WallLed`,
+			Size = sideSize(n, A.InnerSize, led.Thickness, led.Thickness),
+			CFrame = CFrame.new(n * (HALF - led.Thickness / 2) + Vector3.new(0, led.Height, 0)),
+			Color = P.Telemetry,
+			Material = Enum.Material.Neon,
+			CastShadow = false,
+			Decor = true,
+			Parent = parent,
+		})
+		local glow = Instance.new("SurfaceLight")
+		glow.Face = inwardFace(n)
+		glow.Angle = led.LightAngle
+		glow.Range = led.LightRange
+		glow.Brightness = led.LightBrightness
+		glow.Color = led.LightColor
+		glow.Shadows = false
+		glow.Parent = ledStrip
 
 		make({
 			Name = `{side.name}Lexan`,

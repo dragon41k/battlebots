@@ -1,6 +1,6 @@
 --!strict
 -- Killsaw — выдвижная пила в полу. Цикл: Idle (14–18 с) -> Telegraph (1.5 с, пульс рамки)
--- -> Active (3.5 с: выезд на 2.2 studs, урон 12 HP с кулдауном 0.4 с на бота, подброс) -> Retract.
+-- -> Active (3.5 с: выезд на 2.2 studs, урон 12 HP, кулдаун 0.4 с и максимум 2 удара за цикл на бота) -> Retract.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -95,6 +95,7 @@ function Killsaw.new(index: number, position: Vector3, parent: Instance): Hazard
 	local nextCycleAt = 0
 	local currentAlpha = 0
 	local lastHit: { [Model]: number } = {}
+	local hitsThisCycle: { [Model]: number } = {}
 
 	local function enter(newState: State, now: number)
 		state = newState
@@ -124,8 +125,10 @@ function Killsaw.new(index: number, position: Vector3, parent: Instance): Hazard
 		local zoneSize = Vector3.new(K.SlotWidth + 1, 2.4, K.SlotLength)
 		for _, bot in HazardUtil.botsInBox(zone, zoneSize) do
 			local last = lastHit[bot]
-			if last == nil or now - last >= K.HitCooldown then
+			local hits = hitsThisCycle[bot] or 0
+			if hits < K.MaxHitsPerCycle and (last == nil or now - last >= K.HitCooldown) then
 				lastHit[bot] = now
+				hitsThisCycle[bot] = hits + 1
 				local side = K.LaunchSideways
 				local launch = K.LaunchVelocity + Vector3.new(rng:NextNumber(-side, side), 0, rng:NextNumber(-side, side))
 				BotRegistry.applyHazardHit(bot, K.Damage, launch, "Killsaw")
@@ -153,6 +156,7 @@ function Killsaw.new(index: number, position: Vector3, parent: Instance): Hazard
 			setHeight(0)
 			setAlert(0)
 			table.clear(lastHit)
+			table.clear(hitsThisCycle)
 		end,
 
 		update = function(_dt: number, now: number)
@@ -188,6 +192,7 @@ function Killsaw.new(index: number, position: Vector3, parent: Instance): Hazard
 				if alpha >= 1 then
 					setAlert(0)
 					table.clear(lastHit)
+					table.clear(hitsThisCycle)
 					nextCycleAt = now + rng:NextNumber(K.IntervalMin, K.IntervalMax)
 					enter("Idle", now)
 				end

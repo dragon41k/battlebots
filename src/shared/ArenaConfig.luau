@@ -34,8 +34,10 @@ local ArenaConfig = {
 		ClockTime = 0,
 		GeographicLatitude = 0,
 		Brightness = 0.6,
-		Ambient = Color3.fromRGB(24, 28, 36),
-		OutdoorAmbient = Color3.fromRGB(16, 18, 24),
+		-- Подняты после теста в Studio: с (24, 28, 36) стены и углы арены тонули в темноте.
+		Ambient = Color3.fromRGB(46, 52, 64),
+		OutdoorAmbient = Color3.fromRGB(34, 38, 48),
+		ExposureCompensation = 0.35,
 		EnvironmentDiffuseScale = 0.35,
 		EnvironmentSpecularScale = 0.65,
 		ColorCorrection = {
@@ -45,12 +47,23 @@ local ArenaConfig = {
 		},
 		Bloom = { Intensity = 0.25, Threshold = 1.6, Size = 16 },
 		Atmosphere = {
-			Density = 0.22,
+			Density = 0.1, -- 0.22 давала «молоко» уже на 60 studs
 			Color = Color3.fromRGB(14, 18, 24),
 			Decay = Color3.fromRGB(10, 12, 16),
 		},
-		CenterSpot = { Angle = 75, Range = 60, Brightness = 3.2 },
-		AccentSpot = { Angle = 50, Range = 45, Brightness = 1.6 },
+		CenterSpot = { Angle = 90, Range = 60, Brightness = 4.5 },
+		-- 4 заливочных прожектора на диагоналях: дотягивают свет до углов арены.
+		WashSpot = { Angle = 90, Range = 55, Brightness = 3.2 },
+		AccentSpot = { Angle = 50, Range = 50, Brightness = 3 },
+		-- Тонкий LED-контур по верху отбойника + мягкая подсветка пола у стен.
+		WallLed = {
+			Height = 3.5,
+			Thickness = 0.12,
+			LightColor = Color3.fromRGB(220, 232, 255),
+			LightAngle = 70,
+			LightRange = 12,
+			LightBrightness = 1.2,
+		},
 	},
 
 	Arena = {
@@ -89,6 +102,7 @@ local ArenaConfig = {
 		RingHalfSize = 30,
 		Beam = 1.6,
 		CenterSpotOffset = 15,
+		WashSpotOffset = 22,
 		FixtureSize = Vector3.new(1.6, 1.2, 1.6),
 		EmergencySize = Vector3.new(1.2, 0.8, 1.2),
 	},
@@ -119,6 +133,9 @@ local ArenaConfig = {
 		SpinSpeed = 40, -- рад/с
 		Damage = 12,
 		HitCooldown = 0.4,
+		-- Без лимита: до floor(3.5 / 0.4) + 1 = 9 ударов за цикл = 108 HP, т.е. KO одной пилой.
+		-- С лимитом 2: максимум 24 HP за цикл.
+		MaxHitsPerCycle = 2,
 		LaunchVelocity = Vector3.new(0, 28, 0),
 		LaunchSideways = 6,
 	},

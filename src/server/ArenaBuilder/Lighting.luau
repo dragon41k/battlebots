@@ -57,6 +57,7 @@ function ArenaLighting.configure()
 	Lighting.Brightness = L.Brightness
 	Lighting.Ambient = L.Ambient
 	Lighting.OutdoorAmbient = L.OutdoorAmbient
+	Lighting.ExposureCompensation = L.ExposureCompensation
 	Lighting.EnvironmentDiffuseScale = L.EnvironmentDiffuseScale
 	Lighting.EnvironmentSpecularScale = L.EnvironmentSpecularScale
 	Lighting.GlobalShadows = true

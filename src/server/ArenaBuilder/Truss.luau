@@ -1,5 +1,6 @@
 --!strict
--- Truss — верхняя световая ферма: 4 центральных прожектора, 2 акцентных (Red/Blue), 4 аварийных LED.
+-- Truss — верхняя световая ферма: 4 центральных + 4 заливочных прожектора, 2 акцентных (Red/Blue),
+-- 4 аварийных LED.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -90,6 +91,17 @@ function Truss.build(structure: Instance, lights: Instance): { BasePart }
 	}
 	for i, position in centerSpots do
 		addSpot(`CenterSpot{i}`, CFrame.new(position), Enum.NormalId.Bottom, downLens, P.SpotWarm, L.CenterSpot, lights)
+	end
+
+	-- Заливочные прожекторы на диагоналях: без них углы арены и ловушки у стен в темноте.
+	local w = T.WashSpotOffset
+	local washIndex = 0
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			washIndex += 1
+			local position = Vector3.new(sx * w, fixtureY, sz * w)
+			addSpot(`WashSpot{washIndex}`, CFrame.new(position), Enum.NormalId.Bottom, downLens, P.SpotWarm, L.WashSpot, lights)
+		end
 	end
 
 	-- Акцентные прожекторы висят на кольце фермы и смотрят на свои стартовые квадраты.
