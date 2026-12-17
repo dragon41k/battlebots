@@ -1,6 +1,20 @@
 --!strict
 
-export type WeaponType = "vert_spinner" | "horiz_spinner" | "flipper" | "wedge" | "hammer"
+export type WeaponType =
+	"vert_spinner"
+	| "horiz_spinner"
+	| "flipper"
+	| "wedge"
+	| "hammer"
+	| "hammersaw"
+	| "crusher"
+	| "lifter"
+	| "flamethrower"
+	| "dash_ram"
+	| "lifter_spinner"
+	| "punch_drum"
+
+export type RobotWeightClass = "light" | "medium" | "heavy"
 
 export type ArenaId = "expanded_obstacles" | "kstu_official"
 
@@ -46,11 +60,20 @@ export type RobotSpec = {
 	maxHp: number,
 	accentColor: Color3,
 	fullBody360: boolean?,
+	weightClass: RobotWeightClass?,
+	weaponCooldownSec: number?,
+	weaponDamage: number?,
+	maxEnergyJ: number?,
+	omniDrive: boolean?,
+	highClearance: boolean?,
+	recoilScale: number?,
+	gyroScale: number?,
 }
 
 export type ControlInput = {
 	throttle: number,
 	steer: number,
+	strafe: number?,
 	weapon: number,
 	invertDrive: boolean,
 	failsafe: boolean,

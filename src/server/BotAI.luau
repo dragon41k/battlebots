@@ -1,0 +1,223 @@
+--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
+local ArenaConfig = require(Shared:WaitForChild("ArenaConfig"))
+
+local RobotPhysics = require(script.Parent.RobotPhysics)
+
+export type BotAIController = {
+	computeInput: (
+		self: BotAIController,
+		selfRobot: RobotPhysics.PhysicsRobot,
+		opponents: { RobotPhysics.PhysicsRobot },
+		pinSec: number,
+		dt: number,
+		pillars: { ArenaConfig.ArenaPillarSpec }?
+	) -> Types.ControlInput,
+	reset: (self: BotAIController) -> (),
+}
+
+local BotAI = {}
+
+local function flatUnit(vec: Vector3, fallback: Vector3): Vector3
+	local flat = Vector3.new(vec.X, 0, vec.Z)
+	if flat.Magnitude > 0.001 then
+		return flat.Unit
+	end
+	return fallback
+end
+
+function BotAI.new(): BotAIController
+	local backOffTimer = 0
+
+	local controller: BotAIController = {} :: any
+
+	function controller:reset(): ()
+		backOffTimer = 0
+	end
+
+	function controller:computeInput(
+		selfRobot: RobotPhysics.PhysicsRobot,
+		opponents: { RobotPhysics.PhysicsRobot },
+		pinSec: number,
+		dt: number,
+		pillars: { ArenaConfig.ArenaPillarSpec }?
+	): Types.ControlInput
+		local alive: { RobotPhysics.PhysicsRobot } = {}
+		for _, opp in opponents do
+			if opp.id ~= selfRobot.id and opp.hp > 0 and opp.chassis.Parent ~= nil then
+				table.insert(alive, opp)
+			end
+		end
+
+		if #alive == 0 or selfRobot.hp <= 0 or not selfRobot.chassis.Parent then
+			return {
+				throttle = 0,
+				steer = 0,
+				strafe = 0,
+				weapon = 0,
+				invertDrive = false,
+				failsafe = false,
+			}
+		end
+
+		local pSelf = selfRobot.chassis.Position
+		local posSelf = Vector3.new(pSelf.X, 0, pSelf.Z)
+
+		local target = alive[1]
+		local bestDist = math.huge
+		for _, cand in alive do
+			local pC = cand.chassis.Position
+			local d = (Vector3.new(pC.X, 0, pC.Z) - posSelf).Magnitude
+			if d < bestDist then
+				bestDist = d
+				target = cand
+			end
+		end
+
+		if pinSec > 6.8 and backOffTimer <= 0 then
+			backOffTimer = 1.6
+		end
+
+		local pTarget = target.chassis.Position
+		local posTarget = Vector3.new(pTarget.X, 0, pTarget.Z)
+		local forward = flatUnit(selfRobot.chassis.CFrame.LookVector, Vector3.new(0, 0, -1))
+
+		local toTarget = posTarget - posSelf
+		local distStuds = toTarget.Magnitude
+		local toTargetUnit = if distStuds > 0.05 then toTarget.Unit else forward
+		local desiredDir = toTargetUnit
+
+		local isSpinner = selfRobot.spec.weaponType == "vert_spinner"
+			or selfRobot.spec.weaponType == "horiz_spinner"
+			or selfRobot.spec.weaponType == "punch_drum"
+
+		-- Flank around a spun-up opponent spinner instead of driving head-on into its blade
+		if
+			target.weaponRpm > target.spec.weaponMaxRpm * 0.35
+			and distStuds < ArenaConfig.toStuds(3.2)
+			and (not isSpinner or selfRobot.weaponRpm < target.weaponRpm)
+		then
+			local targetFwd = flatUnit(target.chassis.CFrame.LookVector, Vector3.new(0, 0, -1))
+			if targetFwd:Dot(-toTargetUnit) > 0.55 then
+				local flankSign = if (selfRobot.id < target.id) then 1 else -1
+				local flankVec = Vector3.new(-toTargetUnit.Z * flankSign, 0, toTargetUnit.X * flankSign)
+				desiredDir += flankVec * 0.75
+			end
+		end
+
+		-- Obstacle pillar avoidance on 12x12m arena
+		if pillars then
+			local avoidMargin = ArenaConfig.toStuds(1.15)
+			for _, pil in pillars do
+				local pilPos = Vector3.new(ArenaConfig.toStuds(pil.x), 0, ArenaConfig.toStuds(pil.z))
+				local away = posSelf - pilPos
+				local d = away.Magnitude
+				local safeRadius = ArenaConfig.toStuds(pil.radius) + avoidMargin
+				if d < safeRadius and d > 0.05 then
+					desiredDir += away.Unit * 1.8
+				end
+			end
+		end
+
+		if desiredDir.Magnitude > 0.001 then
+			desiredDir = desiredDir.Unit
+		else
+			desiredDir = forward
+		end
+
+		local crossY = forward.X * desiredDir.Z - forward.Z * desiredDir.X
+		local dot = math.clamp(forward:Dot(desiredDir), -1, 1)
+		local angleErr = math.atan2(crossY, dot)
+
+		if backOffTimer > 0 then
+			backOffTimer -= dt
+			return {
+				throttle = -0.85,
+				steer = if angleErr > 0 then -0.4 else 0.4,
+				strafe = 0,
+				weapon = if isSpinner then 1 else 0,
+				invertDrive = false,
+				failsafe = false,
+			}
+		end
+
+		local wType = selfRobot.spec.weaponType
+		local weapon = 0
+		if wType == "vert_spinner" or wType == "horiz_spinner" then
+			weapon = 1.0
+		elseif wType == "punch_drum" then
+			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(angleErr) < 0.45) or selfRobot.inverted then
+				weapon = 1.0
+			end
+		elseif wType == "lifter_spinner" then
+			if (distStuds < ArenaConfig.toStuds(1.3) and math.abs(angleErr) < 0.48) or selfRobot.inverted then
+				weapon = 1.0
+			end
+		elseif wType == "hammersaw" then
+			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(angleErr) < 0.45) or selfRobot.inverted then
+				weapon = 1.0
+			end
+		elseif wType == "crusher" then
+			if distStuds < ArenaConfig.toStuds(1.25) and math.abs(angleErr) < 0.5 then
+				weapon = 1.0
+			end
+		elseif wType == "lifter" then
+			if (distStuds < ArenaConfig.toStuds(1.25) and math.abs(angleErr) < 0.5) or selfRobot.inverted then
+				weapon = 1.0
+			end
+		elseif wType == "flamethrower" then
+			if distStuds < ArenaConfig.toStuds(1.85) and math.abs(angleErr) < 0.55 then
+				weapon = 1.0
+			end
+		elseif wType == "dash_ram" then
+			if
+				(
+					distStuds > ArenaConfig.toStuds(1.0)
+					and distStuds < ArenaConfig.toStuds(4.2)
+					and math.abs(angleErr) < 0.28
+				) or selfRobot.inverted
+			then
+				weapon = 1.0
+			end
+		elseif distStuds < ArenaConfig.toStuds(1.15) and math.abs(angleErr) < 0.45 then
+			weapon = 1.0
+		elseif selfRobot.inverted and (wType == "flipper" or wType == "hammer") then
+			weapon = 1.0
+		end
+
+		local needsSpinUp = isSpinner
+			and selfRobot.weaponRpm < selfRobot.spec.weaponMaxRpm * 0.45
+			and distStuds > ArenaConfig.toStuds(2.2)
+
+		local steer = math.clamp(angleErr * 1.4, -1, 1)
+		local throttle = 0.88
+		if math.abs(angleErr) > 1.1 then
+			throttle = 0.2
+		elseif needsSpinUp then
+			throttle = 0.35
+		end
+
+		local strafe = 0
+		if selfRobot.spec.omniDrive and distStuds < ArenaConfig.toStuds(3.2) and math.abs(angleErr) < 0.65 then
+			local strafeSign = if (math.floor(os.clock() * 0.7) % 2 == 0) then 1 else -1
+			strafe = strafeSign * 0.75
+		end
+
+		return {
+			throttle = throttle,
+			steer = steer,
+			strafe = strafe,
+			weapon = weapon,
+			invertDrive = false,
+			failsafe = false,
+		}
+	end
+
+	return controller
+end
+
+return table.freeze(BotAI)
