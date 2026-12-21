@@ -302,6 +302,8 @@ function RobotSpawner.spawn(
 	model:SetAttribute("BoostActive", false)
 	model:SetAttribute("BoostCooldown", 0)
 	model:SetAttribute("WeaponHeat", 0)
+	model:SetAttribute("WeaponOverheated", false)
+	model:SetAttribute("SrimechCooldown", 0)
 
 	local hStuds = spec.dimensions.height * Config.MetersToStuds
 	local yOffset = if spec.highClearance then 1.80 else hStuds * 0.5 + 0.35

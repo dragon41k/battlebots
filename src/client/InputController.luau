@@ -44,6 +44,7 @@ local latestInput: Types.ControlInput = {
 	strafe = 0,
 	weapon = 0,
 	boost = false,
+	srimech = false,
 	invertDrive = false,
 	failsafe = false,
 }
@@ -52,17 +53,20 @@ local lastSentAt = 0
 local lastSentInvert = false
 local lastSentFailsafe = false
 local lastSentBoost = false
+local lastSentSrimech = false
 
 -- Mobile touch state
 local touchGui: ScreenGui? = nil
 local touchStickVec = Vector2.zero
 local touchWeaponHeld = false
 local touchBoostHeld = false
+local touchSrimechHeld = false
 local activeStickTouch: InputObject? = nil
 local touchInvButton: TextButton? = nil
 local touchFsButton: TextButton? = nil
 local touchWeaponButton: TextButton? = nil
 local touchBoostButton: TextButton? = nil
+local touchSrimechButton: TextButton? = nil
 
 -- Connections
 local connections: { RBXScriptConnection } = {}
@@ -102,6 +106,11 @@ local function updateTouchButtonVisuals(): ()
 	if touchBoostButton then
 		touchBoostButton.BackgroundColor3 = if touchBoostHeld
 			then Color3.fromRGB(14, 165, 233)
+			else Color3.fromRGB(30, 41, 59)
+	end
+	if touchSrimechButton then
+		touchSrimechButton.BackgroundColor3 = if touchSrimechHeld
+			then Color3.fromRGB(234, 179, 8)
 			else Color3.fromRGB(30, 41, 59)
 	end
 end
@@ -367,12 +376,33 @@ local function ensureTouchGui(): ()
 		end
 	end)
 
+	local srimechBtn = makeTouchButton(
+		"SrimechButton",
+		"SRIMECH",
+		UDim2.fromOffset(140, 40),
+		UDim2.new(1, -146, 1, -290),
+		Color3.fromRGB(30, 41, 59)
+	)
+	touchSrimechButton = srimechBtn
+	srimechBtn.InputBegan:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			touchSrimechHeld = true
+			updateTouchButtonVisuals()
+		end
+	end)
+	srimechBtn.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			touchSrimechHeld = false
+			updateTouchButtonVisuals()
+		end
+	end)
+
 	updateTouchButtonVisuals()
 end
 
-local function pollGamepad(): (number, number, number, number, boolean)
+local function pollGamepad(): (number, number, number, number, boolean, boolean)
 	if not UserInputService:GetGamepadConnected(Enum.UserInputType.Gamepad1) then
-		return 0, 0, 0, 0, false
+		return 0, 0, 0, 0, false, false
 	end
 
 	local state = UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1)
@@ -401,6 +431,7 @@ local function pollGamepad(): (number, number, number, number, boolean)
 	if UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonB) then
 		boostVal = true
 	end
+	local srimechVal = UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonY)
 
 	local throttle = 0
 	local steer = 0
@@ -416,7 +447,7 @@ local function pollGamepad(): (number, number, number, number, boolean)
 		strafe = shapeAxis(rightStick.X)
 	end
 
-	return throttle, steer, strafe, weaponVal, boostVal
+	return throttle, steer, strafe, weaponVal, boostVal, srimechVal
 end
 
 local function pollCurrentInput(): Types.ControlInput
@@ -457,7 +488,7 @@ local function pollCurrentInput(): Types.ControlInput
 		then 1
 		else 0
 
-	local gpThrottle, gpSteer, gpStrafe, gpWeapon, gpBoost = pollGamepad()
+	local gpThrottle, gpSteer, gpStrafe, gpWeapon, gpBoost, gpSrimech = pollGamepad()
 
 	local kbBoost = not typingInChat
 		and (
@@ -465,6 +496,9 @@ local function pollCurrentInput(): Types.ControlInput
 			or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
 		)
 	local boost = kbBoost or gpBoost or touchBoostHeld
+
+	local kbSrimech = not typingInChat and UserInputService:IsKeyDown(Enum.KeyCode.G)
+	local srimech = kbSrimech or gpSrimech or touchSrimechHeld
 
 	local touchThrottle = shapeAxis(touchStickVec.Y)
 	local touchSteer = shapeAxis(touchStickVec.X)
@@ -501,6 +535,7 @@ local function pollCurrentInput(): Types.ControlInput
 		strafe = math.clamp(strafe, -1, 1),
 		weapon = math.clamp(weapon, 0, 1),
 		boost = boost,
+		srimech = srimech,
 		invertDrive = effectiveInvert,
 		failsafe = manualFailsafe,
 	}
@@ -514,6 +549,7 @@ function InputController.setPilotMode(enabled: boolean): ()
 		weaponLatch = false
 		touchWeaponHeld = false
 		touchBoostHeld = false
+		touchSrimechHeld = false
 		touchStickVec = Vector2.zero
 		updateTouchButtonVisuals()
 		latestInput = {
@@ -522,6 +558,7 @@ function InputController.setPilotMode(enabled: boolean): ()
 			strafe = 0,
 			weapon = 0,
 			boost = false,
+			srimech = false,
 			invertDrive = manualInvert,
 			failsafe = manualFailsafe,
 		}
@@ -530,6 +567,7 @@ function InputController.setPilotMode(enabled: boolean): ()
 			lastSentInvert = manualInvert
 			lastSentFailsafe = manualFailsafe
 			lastSentBoost = false
+			lastSentSrimech = false
 			Remotes.getEvent("ControlInput"):FireServer(latestInput)
 		end
 	end
@@ -618,14 +656,17 @@ function InputController.start(): ()
 
 			local now = os.clock()
 			local currentBoost = input.boost == true
+			local currentSrimech = input.srimech == true
 			local toggleChanged = input.invertDrive ~= lastSentInvert
 				or input.failsafe ~= lastSentFailsafe
 				or currentBoost ~= lastSentBoost
+				or currentSrimech ~= lastSentSrimech
 			if toggleChanged or (now - lastSentAt) >= SEND_INTERVAL_SEC then
 				lastSentAt = now
 				lastSentInvert = input.invertDrive
 				lastSentFailsafe = input.failsafe
 				lastSentBoost = currentBoost
+				lastSentSrimech = currentSrimech
 				controlRemote:FireServer(input)
 			end
 		end)
@@ -651,10 +692,12 @@ function InputController.stop(): ()
 	touchStickVec = Vector2.zero
 	touchWeaponHeld = false
 	touchBoostHeld = false
+	touchSrimechHeld = false
 	touchInvButton = nil
 	touchFsButton = nil
 	touchWeaponButton = nil
 	touchBoostButton = nil
+	touchSrimechButton = nil
 	manualInvert = false
 	manualFailsafe = false
 	weaponLatch = false
@@ -663,6 +706,7 @@ function InputController.stop(): ()
 	lastSentInvert = false
 	lastSentFailsafe = false
 	lastSentBoost = false
+	lastSentSrimech = false
 
 	InputController.setPilotMode(false)
 end

@@ -36,6 +36,7 @@ end
 
 function BotAI.new(): BotAIController
 	local backOffTimer = 0
+	local invertedSec = 0
 	local difficulty: Difficulty = "normal"
 
 	local controller: BotAIController = {} :: any
@@ -50,6 +51,7 @@ function BotAI.new(): BotAIController
 
 	function controller:reset(): ()
 		backOffTimer = 0
+		invertedSec = 0
 	end
 
 	function controller:computeInput(
@@ -73,10 +75,19 @@ function BotAI.new(): BotAIController
 				strafe = 0,
 				weapon = 0,
 				boost = false,
+				srimech = false,
 				invertDrive = false,
 				failsafe = false,
 			}
 		end
+
+		if selfRobot.inverted then
+			invertedSec += dt
+		else
+			invertedSec = 0
+		end
+		local srimechDelay = if difficulty == "easy" then 1.4 else if difficulty == "normal" then 0.55 else 0.25
+		local srimech = selfRobot.inverted and invertedSec >= srimechDelay
 
 		local pSelf = selfRobot.chassis.Position
 		local posSelf = Vector3.new(pSelf.X, 0, pSelf.Z)
@@ -118,10 +129,37 @@ function BotAI.new(): BotAIController
 		local shouldFlank = (difficulty == "normal" and targetHotSpinner and targetFacingUs and distStuds < ArenaConfig.toStuds(3.2))
 			or (difficulty == "pro" and targetFacingUs and distStuds < ArenaConfig.toStuds(3.6) and (targetHotSpinner or not isSpinner))
 
-		if shouldFlank then
-			local flankSign = if (selfRobot.id < target.id) then 1 else -1
+		local wType = selfRobot.spec.weaponType
+		local flankSign = if (selfRobot.id < target.id) then 1 else -1
+		local flankVec = Vector3.new(-toTargetUnit.Z * flankSign, 0, toTargetUnit.X * flankSign)
+		local isHeavySpinner = selfRobot.spec.id == "tombstone"
+			or selfRobot.spec.id == "grom_oh"
+			or selfRobot.spec.fullBody360 == true
+
+		local crusherCarry = wType == "crusher" and selfRobot.crushTargetSlot ~= nil
+		local heavySpinnerKite = (difficulty == "normal" or difficulty == "pro")
+			and isHeavySpinner
+			and not selfRobot.weaponOverheated
+			and selfRobot.weaponRpm < selfRobot.spec.weaponMaxRpm * 0.65
+			and distStuds < ArenaConfig.toStuds(3.4)
+		local flameOrbit = wType == "flamethrower"
+			and not selfRobot.flameOverheated
+			and distStuds < ArenaConfig.toStuds(1.65)
+		local flipperSideBoard = (difficulty == "normal" or difficulty == "pro")
+			and (wType == "flipper" or wType == "lifter" or wType == "lifter_spinner")
+			and targetFacingUs
+			and distStuds < ArenaConfig.toStuds(3.2)
+
+		if crusherCarry then
+			desiredDir = if posSelf.Magnitude > 0.5 then posSelf.Unit else forward
+		elseif heavySpinnerKite then
+			desiredDir = -toTargetUnit + flankVec * 0.7
+		elseif flameOrbit then
+			desiredDir = toTargetUnit * 0.45 + flankVec * 0.85
+		elseif flipperSideBoard then
+			desiredDir += flankVec * 1.05
+		elseif shouldFlank then
 			local flankWeight = if difficulty == "pro" then 0.95 else 0.75
-			local flankVec = Vector3.new(-toTargetUnit.Z * flankSign, 0, toTargetUnit.X * flankSign)
 			desiredDir += flankVec * flankWeight
 		end
 
@@ -157,12 +195,12 @@ function BotAI.new(): BotAIController
 				strafe = 0,
 				weapon = if isSpinner then 1 else 0,
 				boost = false,
+				srimech = srimech,
 				invertDrive = false,
 				failsafe = false,
 			}
 		end
 
-		local wType = selfRobot.spec.weaponType
 		local weapon = 0
 		if wType == "vert_spinner" or wType == "horiz_spinner" then
 			weapon = 1.0
@@ -217,11 +255,25 @@ function BotAI.new(): BotAIController
 			and selfRobot.weaponRpm < selfRobot.spec.weaponMaxRpm * 0.45
 			and distStuds > ArenaConfig.toStuds(2.2)
 
+		-- Pro AI briefly cuts spinner power when overheated at long range to cool down faster
+		if
+			difficulty == "pro"
+			and selfRobot.weaponOverheated
+			and (wType == "vert_spinner" or wType == "horiz_spinner")
+			and distStuds > ArenaConfig.toStuds(2.4)
+		then
+			weapon = 0
+		end
+
 		local steerMult = if difficulty == "easy" then 0.9 else if difficulty == "pro" then 1.65 else 1.4
 		local speedScale = if difficulty == "easy" then 0.72 else if difficulty == "pro" then 1.0 else 0.88
 		local steer = math.clamp(angleErr * steerMult, -1, 1)
 		local throttle = speedScale
-		if math.abs(angleErr) > 1.1 then
+		if crusherCarry then
+			throttle = 1.0
+		elseif flameOrbit then
+			throttle = math.min(speedScale, 0.65)
+		elseif math.abs(angleErr) > 1.1 then
 			throttle = 0.2
 		elseif needsSpinUp then
 			throttle = 0.35
@@ -248,6 +300,7 @@ function BotAI.new(): BotAIController
 			strafe = strafe,
 			weapon = weapon,
 			boost = boost,
+			srimech = srimech,
 			invertDrive = false,
 			failsafe = false,
 		}

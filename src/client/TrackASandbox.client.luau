@@ -95,7 +95,7 @@ task.defer(function()
 	hintsLabel.TextSize = 11
 	hintsLabel.TextColor3 = Color3.fromRGB(148, 163, 184)
 	hintsLabel.TextXAlignment = Enum.TextXAlignment.Left
-	hintsLabel.Text = `WASD: Езда | Ctrl: Boost | Z/C: Стрейф | Space/E: Оружие | [/]: Ты | ,/.: ИИ | Tab: Камера | R: Рестарт`
+	hintsLabel.Text = `WASD: Езда | Ctrl: Boost | G: Переворот | Z/C: Стрейф | Space/E: Оружие | [/]: Ты | ,/.: ИИ | R: Рестарт`
 	hintsLabel.Parent = bar
 
 	-- Scrollable robot selector row (1..N) + prev/next buttons
@@ -459,6 +459,8 @@ task.defer(function()
 		local wheelsLost = tonumber(model:GetAttribute("WheelsLost")) or 0
 		local boostActive = model:GetAttribute("BoostActive") == true
 		local boostCd = tonumber(model:GetAttribute("BoostCooldown")) or 0
+		local weaponOverheated = model:GetAttribute("WeaponOverheated") == true
+		local srimechCd = tonumber(model:GetAttribute("SrimechCooldown")) or 0
 
 		InputController.setRobotInverted(invertedAttr)
 
@@ -470,11 +472,18 @@ task.defer(function()
 		else
 			flags ..= " | Boost OK"
 		end
+		if weaponOverheated then
+			flags ..= " | ПЕРЕГРЕВ!"
+		end
 		if wheelsLost > 0 then
 			flags ..= ` | -{wheelsLost} кол.`
 		end
 		if invertedAttr then
-			flags ..= " | ПЕРЕВЁРНУТ"
+			if srimechCd > 0.1 then
+				flags ..= ` | Srimech {string.format("%.1f", srimechCd)}с`
+			else
+				flags ..= " | ПЕРЕВЁРНУТ [G]"
+			end
 		end
 		if failsafeAttr then
 			flags ..= " | FAILSAFE"
