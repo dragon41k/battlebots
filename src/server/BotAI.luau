@@ -187,6 +187,10 @@ function BotAI.new(): BotAIController
 		local dot = math.clamp(forward:Dot(desiredDir), -1, 1)
 		local angleErr = math.atan2(crossY, dot)
 
+		local targetCrossY = forward.X * toTargetUnit.Z - forward.Z * toTargetUnit.X
+		local targetDot = math.clamp(forward:Dot(toTargetUnit), -1, 1)
+		local targetAngleErr = math.atan2(targetCrossY, targetDot)
+
 		if backOffTimer > 0 then
 			backOffTimer -= dt
 			return {
@@ -205,33 +209,33 @@ function BotAI.new(): BotAIController
 		if wType == "vert_spinner" or wType == "horiz_spinner" then
 			weapon = 1.0
 		elseif wType == "punch_drum" then
-			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(angleErr) < 0.45) or selfRobot.inverted then
+			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(targetAngleErr) < 0.45) or selfRobot.inverted then
 				weapon = 1.0
 			elseif distStuds < ArenaConfig.toStuds(4.0) then
 				weapon = 0.4
 			end
 		elseif wType == "lifter_spinner" then
-			if (distStuds < ArenaConfig.toStuds(1.3) and math.abs(angleErr) < 0.48) or selfRobot.inverted then
+			if (distStuds < ArenaConfig.toStuds(1.3) and math.abs(targetAngleErr) < 0.48) or selfRobot.inverted then
 				weapon = 1.0
 			elseif distStuds < ArenaConfig.toStuds(4.0) then
 				weapon = 0.4
 			end
 		elseif wType == "hammersaw" then
-			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(angleErr) < 0.45) or selfRobot.inverted then
+			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(targetAngleErr) < 0.45) or selfRobot.inverted then
 				weapon = 1.0
 			elseif distStuds < ArenaConfig.toStuds(4.0) then
 				weapon = 0.4
 			end
 		elseif wType == "crusher" then
-			if distStuds < ArenaConfig.toStuds(1.25) and math.abs(angleErr) < 0.5 then
+			if distStuds < ArenaConfig.toStuds(1.25) and math.abs(targetAngleErr) < 0.5 then
 				weapon = 1.0
 			end
 		elseif wType == "lifter" then
-			if (distStuds < ArenaConfig.toStuds(1.25) and math.abs(angleErr) < 0.5) or selfRobot.inverted then
+			if (distStuds < ArenaConfig.toStuds(1.25) and math.abs(targetAngleErr) < 0.5) or selfRobot.inverted then
 				weapon = 1.0
 			end
 		elseif wType == "flamethrower" then
-			if distStuds < ArenaConfig.toStuds(1.85) and math.abs(angleErr) < 0.55 then
+			if distStuds < ArenaConfig.toStuds(1.85) and math.abs(targetAngleErr) < 0.55 then
 				weapon = 1.0
 			end
 		elseif wType == "dash_ram" then
@@ -239,21 +243,16 @@ function BotAI.new(): BotAIController
 				(
 					distStuds > ArenaConfig.toStuds(1.0)
 					and distStuds < ArenaConfig.toStuds(4.2)
-					and math.abs(angleErr) < 0.28
+					and math.abs(targetAngleErr) < 0.28
 				) or selfRobot.inverted
 			then
 				weapon = 1.0
 			end
-		elseif distStuds < ArenaConfig.toStuds(if difficulty == "easy" then 0.95 else 1.15) and math.abs(angleErr) < 0.45 then
+		elseif distStuds < ArenaConfig.toStuds(if difficulty == "easy" then 0.95 else 1.15) and math.abs(targetAngleErr) < 0.45 then
 			weapon = 1.0
 		elseif selfRobot.inverted and (wType == "flipper" or wType == "hammer") then
 			weapon = 1.0
 		end
-
-		local needsSpinUp = isSpinner
-			and weapon > 0
-			and selfRobot.weaponRpm < selfRobot.spec.weaponMaxRpm * 0.45
-			and distStuds > ArenaConfig.toStuds(2.2)
 
 		-- Pro AI briefly cuts spinner power when overheated at long range to cool down faster
 		if
@@ -265,6 +264,11 @@ function BotAI.new(): BotAIController
 			weapon = 0
 		end
 
+		local needsSpinUp = isSpinner
+			and weapon > 0
+			and selfRobot.weaponRpm < selfRobot.spec.weaponMaxRpm * 0.45
+			and distStuds > ArenaConfig.toStuds(2.2)
+
 		local steerMult = if difficulty == "easy" then 0.9 else if difficulty == "pro" then 1.65 else 1.4
 		local speedScale = if difficulty == "easy" then 0.72 else if difficulty == "pro" then 1.0 else 0.88
 		local steer = math.clamp(angleErr * steerMult, -1, 1)
@@ -273,6 +277,8 @@ function BotAI.new(): BotAIController
 			throttle = 1.0
 		elseif flameOrbit then
 			throttle = math.min(speedScale, 0.65)
+		elseif heavySpinnerKite then
+			throttle = if math.abs(angleErr) > 1.4 then 0.45 else math.min(speedScale, 0.85)
 		elseif math.abs(angleErr) > 1.1 then
 			throttle = 0.2
 		elseif needsSpinUp then
@@ -280,7 +286,7 @@ function BotAI.new(): BotAIController
 		end
 
 		local strafe = 0
-		if selfRobot.spec.omniDrive and distStuds < ArenaConfig.toStuds(3.2) and math.abs(angleErr) < 0.65 then
+		if selfRobot.spec.omniDrive and distStuds < ArenaConfig.toStuds(3.2) and math.abs(targetAngleErr) < 0.65 then
 			local strafeRate = if difficulty == "pro" then 1.35 else 0.7
 			local strafeSign = if (math.floor(os.clock() * strafeRate) % 2 == 0) then 1 else -1
 			strafe = strafeSign * (if difficulty == "pro" then 0.95 else 0.75)

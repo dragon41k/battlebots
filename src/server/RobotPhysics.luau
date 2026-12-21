@@ -369,7 +369,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		end
 	end
 
-	local function tryHammerStrike(attacker: PhysicsRobot): { Types.ImpactEvent }
+	local function tryHammerStrike(attacker: PhysicsRobot, grounded: boolean): { Types.ImpactEvent }
 		local events: { Types.ImpactEvent } = {}
 		local scale = Config.MetersToStuds
 		local gravityScale = math.sqrt(scale * Workspace.Gravity / 9.81)
@@ -414,7 +414,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		end
 
 		-- Self-righting impulse if inverted
-		if attacker.inverted then
+		if attacker.inverted and grounded then
 			local m = attacker.chassis.AssemblyMass
 			attacker.chassis:ApplyImpulse(Vector3.new(0, m * 22 * gravityScale, 0))
 			attacker.chassis:ApplyAngularImpulse(fwdA * (m * 14))
@@ -423,7 +423,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		return events
 	end
 
-	local function tryFlipperStrike(attacker: PhysicsRobot): { Types.ImpactEvent }
+	local function tryFlipperStrike(attacker: PhysicsRobot, grounded: boolean): { Types.ImpactEvent }
 		local events: { Types.ImpactEvent } = {}
 		local scale = Config.MetersToStuds
 		local gravityScale = math.sqrt(scale * Workspace.Gravity / 9.81)
@@ -471,7 +471,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		end
 
 		-- Flipper can self-right when upside down
-		if attacker.inverted and attacker.spec.weaponType == "flipper" then
+		if attacker.inverted and grounded and attacker.spec.weaponType == "flipper" then
 			local m = attacker.chassis.AssemblyMass
 			attacker.chassis:ApplyImpulse(Vector3.new(0, m * 28 * gravityScale, 0))
 			attacker.chassis:ApplyAngularImpulse(attacker.chassis.CFrame.LookVector * (m * 18))
@@ -480,7 +480,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		return events
 	end
 
-	local function tryHammersawStrike(attacker: PhysicsRobot): { Types.ImpactEvent }
+	local function tryHammersawStrike(attacker: PhysicsRobot, grounded: boolean): { Types.ImpactEvent }
 		local events: { Types.ImpactEvent } = {}
 		local scale = Config.MetersToStuds
 		local gravityScale = math.sqrt(scale * Workspace.Gravity / 9.81)
@@ -518,6 +518,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					attacker.damageDealt += dmg
 					attacker.aggressionHits += 1
 					attacker.weaponRpm *= 0.55
+					attacker.weaponHeat = math.min(1, attacker.weaponHeat + 0.07 * sawRatio)
 
 					table.insert(events, {
 						position = (posA + posB) * 0.5,
@@ -529,7 +530,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			end
 		end
 
-		if attacker.inverted then
+		if attacker.inverted and grounded then
 			local m = attacker.chassis.AssemblyMass
 			attacker.chassis:ApplyImpulse(Vector3.new(0, m * 24 * gravityScale, 0))
 			attacker.chassis:ApplyAngularImpulse(fwdA * (m * 16))
@@ -538,7 +539,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		return events
 	end
 
-	local function tryLifterStrike(attacker: PhysicsRobot): { Types.ImpactEvent }
+	local function tryLifterStrike(attacker: PhysicsRobot, grounded: boolean): { Types.ImpactEvent }
 		local events: { Types.ImpactEvent } = {}
 		local scale = Config.MetersToStuds
 		local gravityScale = math.sqrt(scale * Workspace.Gravity / 9.81)
@@ -583,7 +584,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			end
 		end
 
-		if attacker.inverted then
+		if attacker.inverted and grounded then
 			local m = attacker.chassis.AssemblyMass
 			attacker.chassis:ApplyImpulse(Vector3.new(0, m * 28 * gravityScale, 0))
 			attacker.chassis:ApplyAngularImpulse(fwdA * (m * 18))
@@ -592,7 +593,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		return events
 	end
 
-	local function tryLifterSpinnerStrike(attacker: PhysicsRobot): { Types.ImpactEvent }
+	local function tryLifterSpinnerStrike(attacker: PhysicsRobot, grounded: boolean): { Types.ImpactEvent }
 		local events: { Types.ImpactEvent } = {}
 		local scale = Config.MetersToStuds
 		local gravityScale = math.sqrt(scale * Workspace.Gravity / 9.81)
@@ -630,7 +631,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					attacker.damageDealt += dmg
 					attacker.aggressionHits += 1
 					attacker.weaponRpm *= 0.65
-			attacker.weaponHeat = math.min(1, attacker.weaponHeat + 0.07 * ratio)
+					attacker.weaponHeat = math.min(1, attacker.weaponHeat + 0.07 * sawRatio)
 
 					table.insert(events, {
 						position = (posA + posB) * 0.5,
@@ -642,7 +643,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			end
 		end
 
-		if attacker.inverted then
+		if attacker.inverted and grounded then
 			local m = attacker.chassis.AssemblyMass
 			attacker.chassis:ApplyImpulse(Vector3.new(0, m * 28 * gravityScale, 0))
 			attacker.chassis:ApplyAngularImpulse(fwdA * (m * 18))
@@ -920,7 +921,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					attacker.aggressionHits += 1
 					attacker.punchHitDone = true
 					attacker.weaponRpm *= 0.65
-			attacker.weaponHeat = math.min(1, attacker.weaponHeat + 0.07 * ratio)
+					attacker.weaponHeat = math.min(1, attacker.weaponHeat + 0.07 * energyRatio)
 
 					table.insert(events, {
 						position = (posA + posB) * 0.5,
@@ -939,7 +940,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 	local function resolveRobotVsRobot(idA: Types.SlotId, idB: Types.SlotId): Types.ImpactEvent?
 		local a = robots[idA]
 		local b = robots[idB]
-		if not a or not b then
+		if not a or not b or a.hp <= 0 or b.hp <= 0 then
 			return nil
 		end
 		local now = os.clock()
@@ -1082,7 +1083,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			end
 			return {
 				position = mid,
-				energyJ = 0.5 * 54 * relSpeedMps * relSpeedMps,
+				energyJ = 0.5 * ((a.spec.massKg + b.spec.massKg) * 0.5) * relSpeedMps * relSpeedMps,
 				attacker = idA,
 				defender = idB,
 			}
@@ -1367,7 +1368,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				robot.failsafe = activeFailsafe
 
 				local forwardXZ = flatUnit(cf.LookVector, Vector3.new(0, 0, -1))
-				local rightXZ = flatUnit(cf.RightVector, Vector3.new(1, 0, 0))
+				local rightXZ = Vector3.new(-forwardXZ.Z, 0, forwardXZ.X)
 				local lv = chassis.AssemblyLinearVelocity
 				local av = chassis.AssemblyAngularVelocity
 				local mass = chassis.AssemblyMass
@@ -1466,6 +1467,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				if
 					robot.inverted
 					and grounded
+					and driveAllowed
 					and not activeFailsafe
 					and input
 					and robot.hp > 0
@@ -1476,7 +1478,10 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					local rollAxis = flatUnit(cf.LookVector, Vector3.new(0, 0, -1))
 					chassis:ApplyImpulse(Vector3.new(0, mass * 22 * gravityScale, 0))
 					chassis:ApplyAngularImpulse(rollAxis * (mass * 18.5))
-					robot.weaponLiftRad = math.max(robot.weaponLiftRad, 0.85)
+					local wt = robot.spec.weaponType
+					if wt == "flipper" or wt == "lifter" or wt == "lifter_spinner" or wt == "hammer" or wt == "wedge" then
+						robot.weaponLiftRad = math.max(robot.weaponLiftRad, 0.85)
+					end
 					if robot.spawned.sparkEmitter then
 						robot.spawned.sparkEmitter:Emit(10)
 					end
@@ -1660,9 +1665,11 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					local triggered = drumAllowed and input ~= nil and input.weapon > 0.5
 					if triggered and robot.flipperCooldownSec <= 0 then
 						if robot.inverted then
-							robot.flipperCooldownSec = 0.85
-							chassis:ApplyImpulse(Vector3.new(0, mass * 22 * gravityScale, 0))
-							chassis:ApplyAngularImpulse(cf.LookVector * (mass * 14))
+							if grounded then
+								robot.flipperCooldownSec = 0.85
+								chassis:ApplyImpulse(Vector3.new(0, mass * 22 * gravityScale, 0))
+								chassis:ApplyAngularImpulse(cf.LookVector * (mass * 14))
+							end
 						else
 							robot.flipperCooldownSec = robot.spec.weaponCooldownSec or 1.0
 							robot.punchActiveSec = 0.28
@@ -1704,7 +1711,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					if triggered and robot.flipperCooldownSec <= 0 then
 						robot.weaponLiftRad = 1.25
 						robot.flipperCooldownSec = robot.spec.weaponCooldownSec or 1.15
-						for _, ev in tryLifterSpinnerStrike(robot) do
+						for _, ev in tryLifterSpinnerStrike(robot, grounded) do
 							table.insert(impacts, ev)
 						end
 					else
@@ -1736,7 +1743,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					if triggered and robot.flipperCooldownSec <= 0 then
 						robot.weaponLiftRad = 1.75
 						robot.flipperCooldownSec = robot.spec.weaponCooldownSec or 1.25
-						for _, ev in tryHammersawStrike(robot) do
+						for _, ev in tryHammersawStrike(robot, grounded) do
 							table.insert(impacts, ev)
 						end
 					else
@@ -1762,7 +1769,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					if triggered and robot.flipperCooldownSec <= 0 then
 						robot.weaponLiftRad = 1.05
 						robot.flipperCooldownSec = robot.spec.weaponCooldownSec or 0.65
-						for _, ev in tryLifterStrike(robot) do
+						for _, ev in tryLifterStrike(robot, grounded) do
 							table.insert(impacts, ev)
 						end
 					else
@@ -1777,9 +1784,11 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					local triggered = weaponAllowed and not activeFailsafe and input ~= nil and robot.hp > 0 and input.weapon > 0.5
 					if triggered and robot.flipperCooldownSec <= 0 then
 						if robot.inverted then
-							robot.flipperCooldownSec = 0.9
-							chassis:ApplyImpulse(Vector3.new(0, mass * 22 * gravityScale, 0))
-							chassis:ApplyAngularImpulse(cf.LookVector * (mass * 14))
+							if grounded then
+								robot.flipperCooldownSec = 0.9
+								chassis:ApplyImpulse(Vector3.new(0, mass * 22 * gravityScale, 0))
+								chassis:ApplyAngularImpulse(cf.LookVector * (mass * 14))
+							end
 						elseif grounded then
 							robot.flipperCooldownSec = robot.spec.weaponCooldownSec or 1.35
 							robot.dashActiveSec = 0.38
@@ -1804,7 +1813,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					if triggered and robot.flipperCooldownSec <= 0 then
 						robot.weaponLiftRad = 1.65
 						robot.flipperCooldownSec = robot.spec.weaponCooldownSec or 1.15
-						for _, ev in tryHammerStrike(robot) do
+						for _, ev in tryHammerStrike(robot, grounded) do
 							table.insert(impacts, ev)
 						end
 					else
@@ -1815,7 +1824,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					if triggered and robot.flipperCooldownSec <= 0 then
 						robot.weaponLiftRad = 0.85
 						robot.flipperCooldownSec = robot.spec.weaponCooldownSec or 1.35
-						for _, ev in tryFlipperStrike(robot) do
+						for _, ev in tryFlipperStrike(robot, grounded) do
 							table.insert(impacts, ev)
 						end
 					else

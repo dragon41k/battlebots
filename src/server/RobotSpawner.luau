@@ -219,13 +219,7 @@ local function buildFromImportedModel(
 				table.insert(detachableParts, desc)
 			end
 			if desc ~= physicsChassis and desc ~= weaponPart and desc ~= sawDisc then
-				local hasJoint = false
-				for _, child in desc:GetChildren() do
-					if child:IsA("WeldConstraint") or child:IsA("Motor6D") then
-						hasJoint = true
-						break
-					end
-				end
+				local hasJoint = #desc:GetJoints() > 0
 				if not hasJoint then
 					local weldName = if isDetach then "ArmorWeld" else "PartWeld"
 					RobotModelBuilder.createWeld(physicsChassis, desc, weldName)
@@ -349,9 +343,9 @@ function RobotSpawner.detachPart(spawned: SpawnedRobot, impulseDir: Vector3, pre
 		table.remove(spawned.wheels, wIdx)
 	end
 
-	for _, child in part:GetChildren() do
-		if (child:IsA("WeldConstraint") or child:IsA("Weld")) and child.Name ~= "WheelChildWeld" then
-			child:Destroy()
+	for _, joint in part:GetJoints() do
+		if (joint:IsA("WeldConstraint") or joint:IsA("Weld")) and joint.Name ~= "WheelChildWeld" then
+			joint:Destroy()
 		end
 	end
 
@@ -418,10 +412,10 @@ function RobotSpawner.detachWheel(
 	local sideAttr = wheel:GetAttribute("WheelSide")
 	local side: "Left" | "Right" = if sideAttr == "Left" then "Left" else "Right"
 
-	-- Also detach wheel child spokes/rims cleanly together by keeping WheelChildWeld intact and only breaking WheelWeld
-	for _, child in wheel:GetChildren() do
-		if child:IsA("WeldConstraint") and (child.Name == "WheelWeld" or child.Name == "ArmorWeld" or child.Name == "PartWeld") then
-			child:Destroy()
+	-- Also detach wheel child spokes/rims cleanly together by keeping WheelChildWeld intact and only breaking chassis welds
+	for _, joint in wheel:GetJoints() do
+		if (joint:IsA("WeldConstraint") or joint:IsA("Weld")) and joint.Name ~= "WheelChildWeld" then
+			joint:Destroy()
 		end
 	end
 

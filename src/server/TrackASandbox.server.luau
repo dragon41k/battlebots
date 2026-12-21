@@ -100,6 +100,12 @@ task.defer(function()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		if player == pilotPlayer then
 			pilotPlayer = nil
+			for _, other in Players:GetPlayers() do
+				if other ~= player then
+					pilotPlayer = other
+					break
+				end
+			end
 		end
 	end)
 
@@ -159,8 +165,13 @@ task.defer(function()
 
 		physics:step(dt, inputs, true, true)
 
-		-- Reset immediately if any robot falls off the Baseplate
-		if red.chassis.Position.Y < -20 or blue.chassis.Position.Y < -20 then
+		-- Reset immediately if any robot falls off the Baseplate or is destroyed
+		if
+			not red.chassis.Parent
+			or not blue.chassis.Parent
+			or red.chassis.Position.Y < -20
+			or blue.chassis.Position.Y < -20
+		then
 			spawnSandboxPair()
 			return
 		end

@@ -95,7 +95,7 @@ task.defer(function()
 	hintsLabel.TextSize = 11
 	hintsLabel.TextColor3 = Color3.fromRGB(148, 163, 184)
 	hintsLabel.TextXAlignment = Enum.TextXAlignment.Left
-	hintsLabel.Text = `WASD: Езда | Ctrl: Boost | G: Переворот | Z/C: Стрейф | Space/E: Оружие | [/]: Ты | ,/.: ИИ | R: Рестарт`
+	hintsLabel.Text = `WASD | Ctrl: Boost | G: Переворот | Z/C: Стрейф | Space/E: Оружие | [/]: Ты | ,/.: ИИ | Tab: Кам | R: Рестарт`
 	hintsLabel.Parent = bar
 
 	-- Scrollable robot selector row (1..N) + prev/next buttons
@@ -165,6 +165,7 @@ task.defer(function()
 		local wrapped = ((idx - 1) % count) + 1
 		local spec = allRobots[wrapped]
 		if spec then
+			InputController.resetToggles()
 			updateSelectorHighlight(wrapped)
 			selectRemote:FireServer(spec.id)
 		end
@@ -317,6 +318,7 @@ task.defer(function()
 
 	camBtn.Activated:Connect(toggleCameraMode)
 	resetBtn.Activated:Connect(function()
+		InputController.resetToggles()
 		tapOutRemote:FireServer()
 	end)
 
@@ -351,6 +353,7 @@ task.defer(function()
 		elseif input.KeyCode == Enum.KeyCode.Tab then
 			toggleCameraMode()
 		elseif input.KeyCode == Enum.KeyCode.R then
+			InputController.resetToggles()
 			tapOutRemote:FireServer()
 		end
 	end)

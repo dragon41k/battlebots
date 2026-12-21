@@ -144,7 +144,10 @@ local SINK_ACTION_NAME = "BattleBotsSinkMove"
 local movementBound = false
 
 local function sinkMovementAction(): Enum.ContextActionResult
-	return if pilotMode then Enum.ContextActionResult.Sink else Enum.ContextActionResult.Pass
+	if not pilotMode or UserInputService:GetFocusedTextBox() ~= nil then
+		return Enum.ContextActionResult.Pass
+	end
+	return Enum.ContextActionResult.Sink
 end
 
 local function setMovementSinkEnabled(sink: boolean): ()
@@ -576,6 +579,29 @@ function InputController.setPilotMode(enabled: boolean): ()
 		applyCharacterPilotState(player.Character)
 	end
 	ensureTouchGui()
+end
+
+function InputController.resetToggles(): ()
+	weaponLatch = false
+	manualInvert = false
+	manualFailsafe = false
+	updateTouchButtonVisuals()
+	if started and pilotMode then
+		latestInput = {
+			throttle = latestInput.throttle,
+			steer = latestInput.steer,
+			strafe = latestInput.strafe,
+			weapon = 0,
+			boost = latestInput.boost,
+			srimech = latestInput.srimech,
+			invertDrive = false,
+			failsafe = false,
+		}
+		lastSentAt = os.clock()
+		lastSentInvert = false
+		lastSentFailsafe = false
+		Remotes.getEvent("ControlInput"):FireServer(latestInput)
+	end
 end
 
 function InputController.setRobotInverted(inverted: boolean): ()
