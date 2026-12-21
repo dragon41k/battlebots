@@ -43,6 +43,7 @@ local latestInput: Types.ControlInput = {
 	steer = 0,
 	strafe = 0,
 	weapon = 0,
+	boost = false,
 	invertDrive = false,
 	failsafe = false,
 }
@@ -50,15 +51,18 @@ local latestInput: Types.ControlInput = {
 local lastSentAt = 0
 local lastSentInvert = false
 local lastSentFailsafe = false
+local lastSentBoost = false
 
 -- Mobile touch state
 local touchGui: ScreenGui? = nil
 local touchStickVec = Vector2.zero
 local touchWeaponHeld = false
+local touchBoostHeld = false
 local activeStickTouch: InputObject? = nil
 local touchInvButton: TextButton? = nil
 local touchFsButton: TextButton? = nil
 local touchWeaponButton: TextButton? = nil
+local touchBoostButton: TextButton? = nil
 
 -- Connections
 local connections: { RBXScriptConnection } = {}
@@ -94,6 +98,11 @@ local function updateTouchButtonVisuals(): ()
 		touchWeaponButton.BackgroundColor3 = if (touchWeaponHeld or weaponLatch)
 			then Color3.fromRGB(234, 88, 12)
 			else Color3.fromRGB(185, 28, 28)
+	end
+	if touchBoostButton then
+		touchBoostButton.BackgroundColor3 = if touchBoostHeld
+			then Color3.fromRGB(14, 165, 233)
+			else Color3.fromRGB(30, 41, 59)
 	end
 end
 
@@ -337,18 +346,40 @@ local function ensureTouchGui(): ()
 		updateTouchButtonVisuals()
 	end)
 
+	local boostBtn = makeTouchButton(
+		"BoostButton",
+		"BOOST",
+		UDim2.fromOffset(140, 46),
+		UDim2.new(1, -146, 1, -242),
+		Color3.fromRGB(30, 41, 59)
+	)
+	touchBoostButton = boostBtn
+	boostBtn.InputBegan:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			touchBoostHeld = true
+			updateTouchButtonVisuals()
+		end
+	end)
+	boostBtn.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			touchBoostHeld = false
+			updateTouchButtonVisuals()
+		end
+	end)
+
 	updateTouchButtonVisuals()
 end
 
-local function pollGamepad(): (number, number, number, number)
+local function pollGamepad(): (number, number, number, number, boolean)
 	if not UserInputService:GetGamepadConnected(Enum.UserInputType.Gamepad1) then
-		return 0, 0, 0, 0
+		return 0, 0, 0, 0, false
 	end
 
 	local state = UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1)
 	local leftStick = Vector2.zero
 	local rightStick = Vector2.zero
 	local weaponVal = 0
+	local boostVal = false
 
 	for _, obj in state do
 		if obj.KeyCode == Enum.KeyCode.Thumbstick1 then
@@ -357,6 +388,8 @@ local function pollGamepad(): (number, number, number, number)
 			rightStick = Vector2.new(obj.Position.X, obj.Position.Y)
 		elseif obj.KeyCode == Enum.KeyCode.ButtonR2 then
 			weaponVal = math.max(weaponVal, obj.Position.Z)
+		elseif obj.KeyCode == Enum.KeyCode.ButtonL2 and obj.Position.Z > 0.5 then
+			boostVal = true
 		elseif obj.KeyCode == Enum.KeyCode.ButtonA and obj.UserInputState == Enum.UserInputState.Begin then
 			weaponVal = 1
 		end
@@ -364,6 +397,9 @@ local function pollGamepad(): (number, number, number, number)
 
 	if UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA) then
 		weaponVal = 1
+	end
+	if UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonB) then
+		boostVal = true
 	end
 
 	local throttle = 0
@@ -380,40 +416,55 @@ local function pollGamepad(): (number, number, number, number)
 		strafe = shapeAxis(rightStick.X)
 	end
 
-	return throttle, steer, strafe, weaponVal
+	return throttle, steer, strafe, weaponVal, boostVal
 end
 
 local function pollCurrentInput(): Types.ControlInput
+	local typingInChat = UserInputService:GetFocusedTextBox() ~= nil
 	local kbThrottle = 0
 	local kbSteer = 0
 	local kbStrafe = 0
-	if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
-		kbThrottle += 1
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
-		kbThrottle -= 1
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
-		kbSteer += 1
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
-		kbSteer -= 1
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.C) then
-		kbStrafe += 1
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.Z) then
-		kbStrafe -= 1
+	if not typingInChat then
+		if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
+			kbThrottle += 1
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
+			kbThrottle -= 1
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
+			kbSteer += 1
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
+			kbSteer -= 1
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.C) then
+			kbStrafe += 1
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.Z) then
+			kbStrafe -= 1
+		end
 	end
 
 	local kbWeapon = if weaponLatch
-		or UserInputService:IsKeyDown(Enum.KeyCode.Space)
-		or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
-		or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+		or (
+			not typingInChat
+			and (
+				UserInputService:IsKeyDown(Enum.KeyCode.Space)
+				or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+				or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+			)
+		)
 		then 1
 		else 0
 
-	local gpThrottle, gpSteer, gpStrafe, gpWeapon = pollGamepad()
+	local gpThrottle, gpSteer, gpStrafe, gpWeapon, gpBoost = pollGamepad()
+
+	local kbBoost = not typingInChat
+		and (
+			UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+			or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+		)
+	local boost = kbBoost or gpBoost or touchBoostHeld
 
 	local touchThrottle = shapeAxis(touchStickVec.Y)
 	local touchSteer = shapeAxis(touchStickVec.X)
@@ -449,14 +500,39 @@ local function pollCurrentInput(): Types.ControlInput
 		steer = math.clamp(steer, -1, 1),
 		strafe = math.clamp(strafe, -1, 1),
 		weapon = math.clamp(weapon, 0, 1),
+		boost = boost,
 		invertDrive = effectiveInvert,
 		failsafe = manualFailsafe,
 	}
 end
 
 function InputController.setPilotMode(enabled: boolean): ()
+	local wasPilot = pilotMode
 	pilotMode = enabled
 	setMovementSinkEnabled(enabled)
+	if not enabled then
+		weaponLatch = false
+		touchWeaponHeld = false
+		touchBoostHeld = false
+		touchStickVec = Vector2.zero
+		updateTouchButtonVisuals()
+		latestInput = {
+			throttle = 0,
+			steer = 0,
+			strafe = 0,
+			weapon = 0,
+			boost = false,
+			invertDrive = manualInvert,
+			failsafe = manualFailsafe,
+		}
+		if started and wasPilot then
+			lastSentAt = os.clock()
+			lastSentInvert = manualInvert
+			lastSentFailsafe = manualFailsafe
+			lastSentBoost = false
+			Remotes.getEvent("ControlInput"):FireServer(latestInput)
+		end
+	end
 	local player = Players.LocalPlayer
 	if player and player.Character then
 		applyCharacterPilotState(player.Character)
@@ -513,7 +589,7 @@ function InputController.start(): ()
 	table.insert(
 		connections,
 		UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-			if gameProcessed then
+			if gameProcessed or not pilotMode then
 				return
 			end
 			if input.KeyCode == Enum.KeyCode.E then
@@ -534,15 +610,22 @@ function InputController.start(): ()
 	table.insert(
 		connections,
 		RunService.Heartbeat:Connect(function()
+			if not pilotMode then
+				return
+			end
 			local input = pollCurrentInput()
 			latestInput = input
 
 			local now = os.clock()
-			local toggleChanged = input.invertDrive ~= lastSentInvert or input.failsafe ~= lastSentFailsafe
+			local currentBoost = input.boost == true
+			local toggleChanged = input.invertDrive ~= lastSentInvert
+				or input.failsafe ~= lastSentFailsafe
+				or currentBoost ~= lastSentBoost
 			if toggleChanged or (now - lastSentAt) >= SEND_INTERVAL_SEC then
 				lastSentAt = now
 				lastSentInvert = input.invertDrive
 				lastSentFailsafe = input.failsafe
+				lastSentBoost = currentBoost
 				controlRemote:FireServer(input)
 			end
 		end)
@@ -567,6 +650,19 @@ function InputController.stop(): ()
 	activeStickTouch = nil
 	touchStickVec = Vector2.zero
 	touchWeaponHeld = false
+	touchBoostHeld = false
+	touchInvButton = nil
+	touchFsButton = nil
+	touchWeaponButton = nil
+	touchBoostButton = nil
+	manualInvert = false
+	manualFailsafe = false
+	weaponLatch = false
+	robotIsInverted = false
+	lastSentAt = 0
+	lastSentInvert = false
+	lastSentFailsafe = false
+	lastSentBoost = false
 
 	InputController.setPilotMode(false)
 end

@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local ENABLED = true
 
@@ -20,7 +21,7 @@ task.defer(function()
 		return
 	end
 
-	local physics = RobotPhysics.new("expanded_obstacles")
+	local physics = RobotPhysics.new("kstu_official")
 	local botAI = BotAI.new()
 
 	local pilotPlayer: Player? = nil
@@ -32,18 +33,37 @@ task.defer(function()
 		throttle = 0,
 		steer = 0,
 		weapon = 0,
+		boost = false,
 		invertDrive = false,
 		failsafe = false,
 	}
 
+	local function syncSandboxAttributes(): ()
+		local folder = Workspace:FindFirstChild("BattleBotsRobots")
+		if folder then
+			folder:SetAttribute("AiDifficulty", botAI:getDifficulty())
+			folder:SetAttribute("AiRobotName", RobotCatalog.getRobotSpecById(aiRobotId).name)
+		end
+	end
+
 	local function spawnSandboxPair(): ()
 		resetAtSec = nil
+		latestPlayerInput = {
+			throttle = 0,
+			steer = 0,
+			strafe = 0,
+			weapon = 0,
+			boost = false,
+			invertDrive = false,
+			failsafe = false,
+		}
 		physics:clearRobots()
 		botAI:reset()
 
 		-- Red faces +X (yaw = +pi/2), Blue faces -X (yaw = -pi/2)
 		physics:spawnRobot("red", playerRobotId, Vector3.new(-10, 0, 0), math.pi / 2, pilotPlayer)
 		physics:spawnRobot("blue", aiRobotId, Vector3.new(10, 0, 0), -math.pi / 2, nil)
+		syncSandboxAttributes()
 	end
 
 	local function setupPilotCharacter(player: Player, character: Model): ()
@@ -92,12 +112,26 @@ task.defer(function()
 	end)
 
 	local selectRemote = Remotes.getEvent("SelectRobot")
-	selectRemote.OnServerEvent:Connect(function(player: Player, robotId: any)
-		if player ~= pilotPlayer or typeof(robotId) ~= "string" then
+	selectRemote.OnServerEvent:Connect(function(player: Player, robotId: any, targetSlot: any, aiDifficulty: any)
+		if player ~= pilotPlayer then
+			return
+		end
+		if aiDifficulty == "easy" or aiDifficulty == "normal" or aiDifficulty == "pro" then
+			botAI:setDifficulty(aiDifficulty :: BotAI.Difficulty)
+			syncSandboxAttributes()
+			if typeof(robotId) ~= "string" then
+				return
+			end
+		end
+		if typeof(robotId) ~= "string" then
 			return
 		end
 		local spec = RobotCatalog.getRobotSpecById(robotId)
-		playerRobotId = spec.id
+		if targetSlot == "blue" then
+			aiRobotId = spec.id
+		else
+			playerRobotId = spec.id
+		end
 		spawnSandboxPair()
 	end)
 
@@ -124,6 +158,12 @@ task.defer(function()
 		}
 
 		physics:step(dt, inputs, true, true)
+
+		-- Reset immediately if any robot falls off the Baseplate
+		if red.chassis.Position.Y < -20 or blue.chassis.Position.Y < -20 then
+			spawnSandboxPair()
+			return
+		end
 
 		if (red.hp <= 0 or blue.hp <= 0) and resetAtSec == nil then
 			resetAtSec = os.clock() + 4.0

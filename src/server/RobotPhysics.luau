@@ -40,6 +40,13 @@ export type PhysicsRobot = {
 	lastAttackerSlot: Types.SlotId?,
 	lastAttackedAtSec: number,
 	initialWheelDetachCount: number,
+	boostActiveSec: number,
+	boostCooldownSec: number,
+	leftWheelsLost: number,
+	rightWheelsLost: number,
+	totalInitialWheels: number,
+	nextShortCircuitAt: number,
+	lastScrapeSparkAt: number,
 	hp: number,
 	inverted: boolean,
 	failsafe: boolean,
@@ -145,13 +152,37 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 	local function updateRobotVisualHud(robot: PhysicsRobot): ()
 		local model = robot.spawned.model
 		local energyJ = RobotCatalog.computeWeaponEnergyJ(robot.spec.weaponInertiaKgM2, robot.weaponRpm)
+		local wheelsLost = robot.leftWheelsLost + robot.rightWheelsLost
+		local weaponHeat = if robot.spec.weaponType == "flamethrower"
+			then robot.flameHeat
+			elseif robot.spec.weaponMaxRpm > 0
+			then math.clamp(robot.weaponRpm / robot.spec.weaponMaxRpm, 0, 1)
+			else 0
+
 		model:SetAttribute("HP", robot.hp)
 		model:SetAttribute("WeaponRpm", math.round(robot.weaponRpm))
 		model:SetAttribute("WeaponEnergyJ", math.round(energyJ))
 		model:SetAttribute("Inverted", robot.inverted)
 		model:SetAttribute("Failsafe", robot.failsafe)
+		model:SetAttribute("WheelsLost", wheelsLost)
+		model:SetAttribute("BoostActive", robot.boostActiveSec > 0)
+		model:SetAttribute("BoostCooldown", math.max(0, math.floor(robot.boostCooldownSec * 10 + 0.5) / 10))
+		model:SetAttribute("WeaponHeat", math.round(weaponHeat * 100))
 		if robot.spec.weaponType == "flamethrower" then
 			model:SetAttribute("FlameHeat", math.round(robot.flameHeat * 100))
+		end
+
+		local glowLight = robot.spawned.weaponGlowLight
+		if glowLight then
+			if weaponHeat > 0.35 and robot.hp > 0 then
+				glowLight.Enabled = true
+				local heatT = (weaponHeat - 0.35) / 0.65
+				glowLight.Brightness = 0.6 + heatT * 3.4
+				glowLight.Color = robot.spec.accentColor:Lerp(Color3.fromRGB(255, 225, 130), heatT * 0.75)
+			else
+				glowLight.Enabled = false
+				glowLight.Brightness = 0
+			end
 		end
 
 		local fill = robot.spawned.hpBarFill
@@ -183,9 +214,13 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				statusLabel.Text = `{math.round(robot.hp)} HP · ОГОНЬ {math.round(robot.flameHeat * 100)}%`
 			elseif robot.spec.weaponType == "crusher" and robot.crushTargetSlot ~= nil then
 				statusLabel.Text = `{math.round(robot.hp)} HP · ЗАХВАТ`
-			elseif robot.spec.weaponType == "punch_drum" and robot.punchActiveSec > 0 then
-				statusLabel.Text = `{math.round(robot.hp)} HP · ВЫПАД`
-			elseif robot.weaponRpm > 200 then
+		elseif robot.spec.weaponType == "punch_drum" and robot.punchActiveSec > 0 then
+			statusLabel.Text = `{math.round(robot.hp)} HP · ВЫПАД`
+		elseif robot.boostActiveSec > 0 then
+			statusLabel.Text = `{math.round(robot.hp)} HP · BOOST!`
+		elseif wheelsLost > 0 then
+			statusLabel.Text = `{math.round(robot.hp)} HP · -{wheelsLost} КОЛ.`
+		elseif robot.weaponRpm > 200 then
 				statusLabel.Text = `{math.round(robot.hp)} HP · {math.round(robot.weaponRpm)} RPM`
 			else
 				statusLabel.Text = `{math.round(robot.hp)}/{robot.spec.maxHp} HP`
@@ -225,7 +260,9 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		dmg: number,
 		impulseDir: Vector3,
 		attackerSlot: Types.SlotId?,
-		preferWheelDetach: boolean?
+		preferWheelDetach: boolean?,
+		isSideHit: boolean?,
+		hitSide: ("Left" | "Right")?
 	): ()
 		if dmg <= 0 or defender.hp <= 0 then
 			return
@@ -243,16 +280,42 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			if hpRatio <= defender.nextDetachHpRatio then
 				defender.nextDetachHpRatio = math.max(0, defender.nextDetachHpRatio - 0.25)
 			end
+			local detached: BasePart? = nil
 			if preferWheelDetach then
-				RobotSpawner.detachPart(defender.spawned, impulseDir, "Detach_Wheel")
+				detached = RobotSpawner.detachPart(defender.spawned, impulseDir, "Detach_Wheel")
 			else
-				RobotSpawner.detachPart(defender.spawned, impulseDir)
+				detached = RobotSpawner.detachPart(defender.spawned, impulseDir)
+			end
+			if detached and string.sub(detached.Name, 1, 12) == "Detach_Wheel" then
+				local sideAttr = detached:GetAttribute("WheelSide")
+				if sideAttr == "Left" then
+					defender.leftWheelsLost += 1
+				elseif sideAttr == "Right" then
+					defender.rightWheelsLost += 1
+				end
+			end
+		end
+
+		-- Standard wheeled robots can lose wheels on heavy side hits or low HP
+		if not defender.spec.highClearance and defender.totalInitialWheels > 0 then
+			local totalLost = defender.leftWheelsLost + defender.rightWheelsLost
+			local intact = defender.totalInitialWheels - totalLost
+			local shouldLoseWheel = (isSideHit == true and dmg >= 9 and intact > 1)
+				or (hpRatio <= 0.35 and totalLost == 0 and intact > 1)
+				or (hpRatio <= 0.15 and totalLost < 2 and intact > 0)
+			if shouldLoseWheel then
+				local lostSide = RobotSpawner.detachWheel(defender.spawned, hitSide, impulseDir)
+				if lostSide == "Left" then
+					defender.leftWheelsLost += 1
+				elseif lostSide == "Right" then
+					defender.rightWheelsLost += 1
+				end
 			end
 		end
 
 		local sparks = defender.spawned.sparkEmitter
 		if sparks then
-			sparks:Emit(math.clamp(dmg * 2, 6, 28))
+			sparks:Emit(math.clamp(math.round(dmg * 2.5), 8, 36))
 		end
 	end
 
@@ -271,6 +334,12 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		end
 		if robot.spawned.flameLight then
 			robot.spawned.flameLight.Enabled = false
+		end
+		if robot.spawned.boostEmitter then
+			robot.spawned.boostEmitter.Enabled = false
+		end
+		if robot.spawned.weaponGlowLight then
+			robot.spawned.weaponGlowLight.Enabled = false
 		end
 
 		local smoke = robot.spawned.smokeEmitter
@@ -885,12 +954,16 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 
 		local aSpinnerPower = if aFrontHit then RobotCatalog.computeWeaponEnergyJ(a.spec.weaponInertiaKgM2, a.weaponRpm) else 0
 		local bSpinnerPower = if bFrontHit then RobotCatalog.computeWeaponEnergyJ(b.spec.weaponInertiaKgM2, b.weaponRpm) else 0
-		if a.spec.weaponType == "lifter_spinner" then
+		if a.spec.weaponType == "hammersaw" and a.weaponLiftRad <= 0.65 then
+			aSpinnerPower = 0
+		elseif a.spec.weaponType == "lifter_spinner" then
 			aSpinnerPower *= 0.65
 		elseif a.spec.weaponType == "punch_drum" and a.punchActiveSec <= 0 then
 			aSpinnerPower *= 0.45
 		end
-		if b.spec.weaponType == "lifter_spinner" then
+		if b.spec.weaponType == "hammersaw" and b.weaponLiftRad <= 0.65 then
+			bSpinnerPower = 0
+		elseif b.spec.weaponType == "lifter_spinner" then
 			bSpinnerPower *= 0.65
 		elseif b.spec.weaponType == "punch_drum" and b.punchActiveSec <= 0 then
 			bSpinnerPower *= 0.45
@@ -948,9 +1021,18 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			end
 			local dmg = math.max(2, math.round(rawDmg))
 
-			applyDamageAndDetach(defender, dmg, dir + Vector3.new(0, 0.4, 0), attacker.id, protected)
+			local localHit = defender.chassis.CFrame:PointToObjectSpace(attacker.chassis.Position)
+			local isSideHit = math.abs(localHit.X) > math.abs(localHit.Z) * 0.65
+			local hitSide: "Left" | "Right" = if localHit.X < 0 then "Left" else "Right"
+
+			applyDamageAndDetach(defender, dmg, dir + Vector3.new(0, 0.4, 0), attacker.id, protected, isSideHit, hitSide)
 			attacker.damageDealt += dmg
 			attacker.aggressionHits += 1
+
+			local attSparks = attacker.spawned.sparkEmitter
+			if attSparks then
+				attSparks:Emit(math.clamp(math.round(6 + ratio * 22), 6, 28))
+			end
 
 			return {
 				position = mid,
@@ -1042,6 +1124,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				steer = 0,
 				strafe = 0,
 				weapon = 0,
+				boost = false,
 				invertDrive = false,
 				failsafe = false,
 			}
@@ -1051,6 +1134,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			steer = clampFinite(raw.steer, -1, 1, 0),
 			strafe = clampFinite(raw.strafe, -1, 1, 0),
 			weapon = clampFinite(raw.weapon, 0, 1, 0),
+			boost = raw.boost == true,
 			invertDrive = raw.invertDrive == true,
 			failsafe = raw.failsafe == true,
 		}
@@ -1119,6 +1203,13 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			lastAttackerSlot = nil,
 			lastAttackedAtSec = 0,
 			initialWheelDetachCount = 0,
+			boostActiveSec = 0,
+			boostCooldownSec = 0,
+			leftWheelsLost = 0,
+			rightWheelsLost = 0,
+			totalInitialWheels = #spawned.wheels,
+			nextShortCircuitAt = os.clock() + 1.0,
+			lastScrapeSparkAt = 0,
 			hp = spawned.spec.maxHp,
 			inverted = false,
 			failsafe = false,
@@ -1148,8 +1239,10 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					position = (spawned.chassis.Position + hit.Position) * 0.5,
 				})
 			elseif hit.Anchored then
-				-- Ignore gentle floor contact beneath the robot
-				if hit.Position.Y + hit.Size.Y * 0.5 > spawned.chassis.Position.Y - spawned.chassis.Size.Y * 0.35 then
+				-- Ignore gentle floor seams or low ramps beneath the robot
+				local hitTopY = hit.Position.Y + hit.Size.Y * 0.5
+				local chassisBottomY = spawned.chassis.Position.Y - spawned.chassis.Size.Y * 0.35
+				if hit.Size.Y > 0.8 and hitTopY > chassisBottomY then
 					table.insert(pendingCollisions, {
 						kind = "robot_wall",
 						slotA = slot,
@@ -1302,7 +1395,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					robot.airbornePeakY = chassis.Position.Y
 				end
 
-				-- HUGE wheel-loss mobility penalty
+				-- Wheel-loss mobility penalty (HUGE giant wheels + standard wheeled bots)
 				local mobilityScale = 1.0
 				if robot.spec.highClearance and robot.initialWheelDetachCount > 0 then
 					local intactWheels = countIntactHugeWheels(robot)
@@ -1310,6 +1403,85 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 						mobilityScale = 0.45
 					elseif intactWheels < robot.initialWheelDetachCount then
 						mobilityScale = 0.70
+					end
+				elseif robot.totalInitialWheels > 0 then
+					local totalLost = robot.leftWheelsLost + robot.rightWheelsLost
+					if totalLost > 0 then
+						mobilityScale = math.max(0.45, 1.0 - totalLost * 0.14)
+					end
+				end
+
+				-- Cooldowns & Overdrive Boost
+				if robot.boostCooldownSec > 0 then
+					robot.boostCooldownSec = math.max(0, robot.boostCooldownSec - clampedDt)
+				end
+				if robot.boostActiveSec > 0 then
+					robot.boostActiveSec = math.max(0, robot.boostActiveSec - clampedDt)
+				end
+
+				if
+					grounded
+					and driveAllowed
+					and not activeFailsafe
+					and input
+					and robot.hp > 0
+					and input.boost == true
+					and robot.boostCooldownSec <= 0
+					and robot.boostActiveSec <= 0
+				then
+					robot.boostActiveSec = 1.5
+					robot.boostCooldownSec = 6.5
+					local boostInvSign = if input.invertDrive then -1 else 1
+					local boostDirSign = if input.throttle < -0.2 then -boostInvSign else boostInvSign
+					chassis:ApplyImpulse(forwardXZ * (2.6 * scale * mass * boostDirSign))
+				end
+
+				if robot.spawned.boostEmitter then
+					robot.spawned.boostEmitter.Enabled = (robot.boostActiveSec > 0 and robot.hp > 0 and not activeFailsafe)
+				end
+
+				local boostSpeedMult = if robot.boostActiveSec > 0 then 1.35 else 1.0
+				local boostAccelMult = if robot.boostActiveSec > 0 then 1.45 else 1.0
+
+				-- Progressive damage smoke & electrical short-circuit sparks
+				if robot.hp > 0 then
+					local hpRatio = robot.hp / math.max(1, robot.spec.maxHp)
+					local smoke = robot.spawned.smokeEmitter
+					if smoke then
+						if hpRatio <= 0.25 then
+							smoke.Enabled = true
+							smoke.Rate = 18
+							smoke.Color = ColorSequence.new(Color3.fromRGB(48, 52, 60), Color3.fromRGB(18, 20, 24))
+						elseif hpRatio <= 0.50 then
+							smoke.Enabled = true
+							smoke.Rate = 8
+							smoke.Color = ColorSequence.new(Color3.fromRGB(120, 128, 140), Color3.fromRGB(70, 76, 86))
+						else
+							smoke.Enabled = false
+						end
+					end
+
+					if hpRatio <= 0.25 and now >= robot.nextShortCircuitAt then
+						robot.nextShortCircuitAt = now + 0.6 + math.random() * 0.8
+						if robot.spawned.sparkEmitter then
+							robot.spawned.sparkEmitter:Emit(math.random(6, 10))
+						end
+					end
+				end
+
+				-- Inverted spinner scraping steel floor sparks
+				if robot.inverted and grounded and robot.weaponRpm > 800 and robot.hp > 0 then
+					if now - robot.lastScrapeSparkAt >= 0.18 then
+						robot.lastScrapeSparkAt = now
+						if robot.spawned.sparkEmitter then
+							robot.spawned.sparkEmitter:Emit(8)
+						end
+						table.insert(impacts, {
+							position = chassis.Position - Vector3.new(0, hStuds * 0.3, 0),
+							energyJ = 400,
+							attacker = robot.id,
+							defender = "wall",
+						})
 					end
 				end
 
@@ -1323,15 +1495,15 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					local fwdSpeedStuds = flatVel:Dot(forwardXZ)
 					local latSpeedStuds = flatVel:Dot(rightXZ)
 
-					local desiredSpeedStuds = throttle * robot.spec.maxSpeedMps * mobilityScale * scale
+					local desiredSpeedStuds = throttle * robot.spec.maxSpeedMps * mobilityScale * boostSpeedMult * scale
 					local speedErrStuds = desiredSpeedStuds - fwdSpeedStuds
-					local maxAccelStuds = (robot.spec.driveForceN / math.max(1, robot.spec.massKg)) * mobilityScale * scale * 2.2
+					local maxAccelStuds = (robot.spec.driveForceN / math.max(1, robot.spec.massKg)) * mobilityScale * boostAccelMult * scale * 2.2
 					local accelStuds = math.clamp(speedErrStuds * 12, -maxAccelStuds, maxAccelStuds)
 					local driveImpulse = forwardXZ * (accelStuds * mass * clampedDt)
 					chassis:ApplyImpulse(driveImpulse)
 
 					if robot.spec.omniDrive then
-						local desiredLatStuds = strafe * robot.spec.maxSpeedMps * 0.85 * mobilityScale * scale
+						local desiredLatStuds = strafe * robot.spec.maxSpeedMps * 0.85 * mobilityScale * boostSpeedMult * scale
 						local latErrStuds = desiredLatStuds - latSpeedStuds
 						local latAccelStuds = math.clamp(latErrStuds * 12, -maxAccelStuds, maxAccelStuds)
 						chassis:ApplyImpulse(rightXZ * (latAccelStuds * mass * clampedDt))
@@ -1340,7 +1512,9 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 						chassis:ApplyImpulse(latImpulse)
 					end
 
-					local desiredYawRate = -steer * 5.2 * mobilityScale
+					local driftBias = robot.rightWheelsLost - robot.leftWheelsLost
+					local driftYaw = -driftBias * throttle * 0.95
+					local desiredYawRate = -steer * 5.2 * mobilityScale + driftYaw
 					local yawErr = desiredYawRate - av.Y
 					local wStuds = robot.spec.dimensions.width * scale
 					local lStuds = robot.spec.dimensions.length * scale
@@ -1396,7 +1570,8 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 						chassis:ApplyAngularImpulse(forwardXZ * gyroRoll)
 					end
 				elseif wType == "punch_drum" then
-					local drumActive = weaponAllowed and not activeFailsafe and robot.hp > 0
+					local drumAllowed = weaponAllowed and not activeFailsafe and robot.hp > 0
+					local drumSpinning = drumAllowed and input ~= nil and input.weapon > 0.1
 					local maxAllowedRpm = if robot.spec.maxEnergyJ
 						then RobotCatalog.clampWeaponRpmToKstuLimit(
 							robot.spec.weaponInertiaKgM2,
@@ -1404,7 +1579,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 							robot.spec.maxEnergyJ
 						)
 						else robot.spec.weaponMaxRpm
-					local targetRpm = if drumActive then maxAllowedRpm else 0
+					local targetRpm = if drumSpinning then maxAllowedRpm else 0
 					if targetRpm > robot.weaponRpm then
 						local spinRate = maxAllowedRpm / math.max(0.5, robot.spec.weaponSpinUpSec)
 						robot.weaponRpm = math.min(targetRpm, robot.weaponRpm + spinRate * clampedDt)
@@ -1415,7 +1590,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					local omega = (robot.weaponRpm * math.pi * 2) / 60
 					robot.weaponAngleRad = (robot.weaponAngleRad + omega * clampedDt) % (math.pi * 2)
 
-					local triggered = drumActive and input ~= nil and input.weapon > 0.5
+					local triggered = drumAllowed and input ~= nil and input.weapon > 0.5
 					if triggered and robot.flipperCooldownSec <= 0 then
 						if robot.inverted then
 							robot.flipperCooldownSec = 0.85
@@ -1437,7 +1612,8 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 						robot.weaponLiftRad = math.max(0, robot.weaponLiftRad - clampedDt * (1.2 * scale))
 					end
 				elseif wType == "lifter_spinner" then
-					local sawActive = weaponAllowed and not activeFailsafe and robot.hp > 0
+					local sawAllowed = weaponAllowed and not activeFailsafe and robot.hp > 0
+					local sawSpinning = sawAllowed and input ~= nil and input.weapon > 0.1
 					local maxAllowedRpm = if robot.spec.maxEnergyJ
 						then RobotCatalog.clampWeaponRpmToKstuLimit(
 							robot.spec.weaponInertiaKgM2,
@@ -1445,7 +1621,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 							robot.spec.maxEnergyJ
 						)
 						else robot.spec.weaponMaxRpm
-					local targetRpm = if sawActive then maxAllowedRpm else 0
+					local targetRpm = if sawSpinning then maxAllowedRpm else 0
 					if targetRpm > robot.weaponRpm then
 						local spinRate = maxAllowedRpm / math.max(0.5, robot.spec.weaponSpinUpSec)
 						robot.weaponRpm = math.min(targetRpm, robot.weaponRpm + spinRate * clampedDt)
@@ -1456,7 +1632,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					local omega = (robot.weaponRpm * math.pi * 2) / 60
 					robot.weaponSpinSecondaryRad = (robot.weaponSpinSecondaryRad + omega * clampedDt) % (math.pi * 2)
 
-					local triggered = sawActive and input ~= nil and input.weapon > 0.5
+					local triggered = sawAllowed and input ~= nil and input.weapon > 0.5
 					if triggered and robot.flipperCooldownSec <= 0 then
 						robot.weaponLiftRad = 1.25
 						robot.flipperCooldownSec = robot.spec.weaponCooldownSec or 1.15
@@ -1467,7 +1643,8 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 						robot.weaponLiftRad = math.max(0, robot.weaponLiftRad - clampedDt * 3.0)
 					end
 				elseif wType == "hammersaw" then
-					local sawActive = weaponAllowed and not activeFailsafe and robot.hp > 0
+					local sawAllowed = weaponAllowed and not activeFailsafe and robot.hp > 0
+					local sawSpinning = sawAllowed and input ~= nil and input.weapon > 0.1
 					local maxAllowedRpm = if robot.spec.maxEnergyJ
 						then RobotCatalog.clampWeaponRpmToKstuLimit(
 							robot.spec.weaponInertiaKgM2,
@@ -1475,7 +1652,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 							robot.spec.maxEnergyJ
 						)
 						else robot.spec.weaponMaxRpm
-					local targetRpm = if sawActive then maxAllowedRpm else 0
+					local targetRpm = if sawSpinning then maxAllowedRpm else 0
 					if targetRpm > robot.weaponRpm then
 						local spinRate = maxAllowedRpm / math.max(0.5, robot.spec.weaponSpinUpSec)
 						robot.weaponRpm = math.min(targetRpm, robot.weaponRpm + spinRate * clampedDt)
@@ -1486,7 +1663,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					local omega = (robot.weaponRpm * math.pi * 2) / 60
 					robot.weaponSpinSecondaryRad = (robot.weaponSpinSecondaryRad + omega * clampedDt) % (math.pi * 2)
 
-					local triggered = sawActive and input ~= nil and input.weapon > 0.5
+					local triggered = sawAllowed and input ~= nil and input.weapon > 0.5
 					if triggered and robot.flipperCooldownSec <= 0 then
 						robot.weaponLiftRad = 1.75
 						robot.flipperCooldownSec = robot.spec.weaponCooldownSec or 1.25

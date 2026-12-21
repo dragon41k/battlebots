@@ -75,6 +75,7 @@ export type ControlInput = {
 	steer: number,
 	strafe: number?,
 	weapon: number,
+	boost: boolean?,
 	invertDrive: boolean,
 	failsafe: boolean,
 }

@@ -8,6 +8,8 @@ local ArenaConfig = require(Shared:WaitForChild("ArenaConfig"))
 
 local RobotPhysics = require(script.Parent.RobotPhysics)
 
+export type Difficulty = "easy" | "normal" | "pro"
+
 export type BotAIController = {
 	computeInput: (
 		self: BotAIController,
@@ -17,6 +19,8 @@ export type BotAIController = {
 		dt: number,
 		pillars: { ArenaConfig.ArenaPillarSpec }?
 	) -> Types.ControlInput,
+	setDifficulty: (self: BotAIController, difficulty: Difficulty) -> (),
+	getDifficulty: (self: BotAIController) -> Difficulty,
 	reset: (self: BotAIController) -> (),
 }
 
@@ -32,8 +36,17 @@ end
 
 function BotAI.new(): BotAIController
 	local backOffTimer = 0
+	local difficulty: Difficulty = "normal"
 
 	local controller: BotAIController = {} :: any
+
+	function controller:setDifficulty(nextDifficulty: Difficulty): ()
+		difficulty = nextDifficulty
+	end
+
+	function controller:getDifficulty(): Difficulty
+		return difficulty
+	end
 
 	function controller:reset(): ()
 		backOffTimer = 0
@@ -59,6 +72,7 @@ function BotAI.new(): BotAIController
 				steer = 0,
 				strafe = 0,
 				weapon = 0,
+				boost = false,
 				invertDrive = false,
 				failsafe = false,
 			}
@@ -78,8 +92,9 @@ function BotAI.new(): BotAIController
 			end
 		end
 
-		if pinSec > 6.8 and backOffTimer <= 0 then
-			backOffTimer = 1.6
+		local pinThreshold = if difficulty == "pro" then 5.8 else 6.8
+		if pinSec > pinThreshold and backOffTimer <= 0 then
+			backOffTimer = if difficulty == "pro" then 1.25 else 1.6
 		end
 
 		local pTarget = target.chassis.Position
@@ -95,18 +110,19 @@ function BotAI.new(): BotAIController
 			or selfRobot.spec.weaponType == "horiz_spinner"
 			or selfRobot.spec.weaponType == "punch_drum"
 
-		-- Flank around a spun-up opponent spinner instead of driving head-on into its blade
-		if
-			target.weaponRpm > target.spec.weaponMaxRpm * 0.35
-			and distStuds < ArenaConfig.toStuds(3.2)
+		-- Flank around a spun-up opponent spinner (normal/pro) or head-to-head opponents (pro)
+		local targetFwd = flatUnit(target.chassis.CFrame.LookVector, Vector3.new(0, 0, -1))
+		local targetFacingUs = targetFwd:Dot(-toTargetUnit) > 0.55
+		local targetHotSpinner = target.weaponRpm > target.spec.weaponMaxRpm * 0.35
 			and (not isSpinner or selfRobot.weaponRpm < target.weaponRpm)
-		then
-			local targetFwd = flatUnit(target.chassis.CFrame.LookVector, Vector3.new(0, 0, -1))
-			if targetFwd:Dot(-toTargetUnit) > 0.55 then
-				local flankSign = if (selfRobot.id < target.id) then 1 else -1
-				local flankVec = Vector3.new(-toTargetUnit.Z * flankSign, 0, toTargetUnit.X * flankSign)
-				desiredDir += flankVec * 0.75
-			end
+		local shouldFlank = (difficulty == "normal" and targetHotSpinner and targetFacingUs and distStuds < ArenaConfig.toStuds(3.2))
+			or (difficulty == "pro" and targetFacingUs and distStuds < ArenaConfig.toStuds(3.6) and (targetHotSpinner or not isSpinner))
+
+		if shouldFlank then
+			local flankSign = if (selfRobot.id < target.id) then 1 else -1
+			local flankWeight = if difficulty == "pro" then 0.95 else 0.75
+			local flankVec = Vector3.new(-toTargetUnit.Z * flankSign, 0, toTargetUnit.X * flankSign)
+			desiredDir += flankVec * flankWeight
 		end
 
 		-- Obstacle pillar avoidance on 12x12m arena
@@ -140,6 +156,7 @@ function BotAI.new(): BotAIController
 				steer = if angleErr > 0 then -0.4 else 0.4,
 				strafe = 0,
 				weapon = if isSpinner then 1 else 0,
+				boost = false,
 				invertDrive = false,
 				failsafe = false,
 			}
@@ -152,14 +169,20 @@ function BotAI.new(): BotAIController
 		elseif wType == "punch_drum" then
 			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(angleErr) < 0.45) or selfRobot.inverted then
 				weapon = 1.0
+			elseif distStuds < ArenaConfig.toStuds(4.0) then
+				weapon = 0.4
 			end
 		elseif wType == "lifter_spinner" then
 			if (distStuds < ArenaConfig.toStuds(1.3) and math.abs(angleErr) < 0.48) or selfRobot.inverted then
 				weapon = 1.0
+			elseif distStuds < ArenaConfig.toStuds(4.0) then
+				weapon = 0.4
 			end
 		elseif wType == "hammersaw" then
 			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(angleErr) < 0.45) or selfRobot.inverted then
 				weapon = 1.0
+			elseif distStuds < ArenaConfig.toStuds(4.0) then
+				weapon = 0.4
 			end
 		elseif wType == "crusher" then
 			if distStuds < ArenaConfig.toStuds(1.25) and math.abs(angleErr) < 0.5 then
@@ -183,18 +206,21 @@ function BotAI.new(): BotAIController
 			then
 				weapon = 1.0
 			end
-		elseif distStuds < ArenaConfig.toStuds(1.15) and math.abs(angleErr) < 0.45 then
+		elseif distStuds < ArenaConfig.toStuds(if difficulty == "easy" then 0.95 else 1.15) and math.abs(angleErr) < 0.45 then
 			weapon = 1.0
 		elseif selfRobot.inverted and (wType == "flipper" or wType == "hammer") then
 			weapon = 1.0
 		end
 
 		local needsSpinUp = isSpinner
+			and weapon > 0
 			and selfRobot.weaponRpm < selfRobot.spec.weaponMaxRpm * 0.45
 			and distStuds > ArenaConfig.toStuds(2.2)
 
-		local steer = math.clamp(angleErr * 1.4, -1, 1)
-		local throttle = 0.88
+		local steerMult = if difficulty == "easy" then 0.9 else if difficulty == "pro" then 1.65 else 1.4
+		local speedScale = if difficulty == "easy" then 0.72 else if difficulty == "pro" then 1.0 else 0.88
+		local steer = math.clamp(angleErr * steerMult, -1, 1)
+		local throttle = speedScale
 		if math.abs(angleErr) > 1.1 then
 			throttle = 0.2
 		elseif needsSpinUp then
@@ -203,8 +229,17 @@ function BotAI.new(): BotAIController
 
 		local strafe = 0
 		if selfRobot.spec.omniDrive and distStuds < ArenaConfig.toStuds(3.2) and math.abs(angleErr) < 0.65 then
-			local strafeSign = if (math.floor(os.clock() * 0.7) % 2 == 0) then 1 else -1
-			strafe = strafeSign * 0.75
+			local strafeRate = if difficulty == "pro" then 1.35 else 0.7
+			local strafeSign = if (math.floor(os.clock() * strafeRate) % 2 == 0) then 1 else -1
+			strafe = strafeSign * (if difficulty == "pro" then 0.95 else 0.75)
+		end
+
+		local boost = false
+		if difficulty == "normal" then
+			boost = distStuds > ArenaConfig.toStuds(3.5) and math.abs(angleErr) < 0.25
+		elseif difficulty == "pro" then
+			boost = (distStuds > ArenaConfig.toStuds(2.6) and math.abs(angleErr) < 0.32)
+				or (shouldFlank and distStuds < ArenaConfig.toStuds(2.8))
 		end
 
 		return {
@@ -212,6 +247,7 @@ function BotAI.new(): BotAIController
 			steer = steer,
 			strafe = strafe,
 			weapon = weapon,
+			boost = boost,
 			invertDrive = false,
 			failsafe = false,
 		}

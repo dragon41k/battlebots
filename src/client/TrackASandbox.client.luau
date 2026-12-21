@@ -59,7 +59,7 @@ task.defer(function()
 	bar.Name = "BottomBar"
 	bar.AnchorPoint = Vector2.new(0.5, 1)
 	bar.Position = UDim2.new(0.5, 0, 1, -12)
-	bar.Size = UDim2.fromOffset(720, 74)
+	bar.Size = UDim2.fromOffset(780, 96)
 	bar.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
 	bar.BackgroundTransparency = 0.2
 	bar.BorderSizePixel = 0
@@ -95,7 +95,7 @@ task.defer(function()
 	hintsLabel.TextSize = 11
 	hintsLabel.TextColor3 = Color3.fromRGB(148, 163, 184)
 	hintsLabel.TextXAlignment = Enum.TextXAlignment.Left
-	hintsLabel.Text = `WASD: Езда | Z/C: Стрейф | Space/E: Оружие | I: Инверсия | F: Failsafe | [/]: Робот (1–{#allRobots}) | Tab: Камера | R: Рестарт`
+	hintsLabel.Text = `WASD: Езда | Ctrl: Boost | Z/C: Стрейф | Space/E: Оружие | [/]: Ты | ,/.: ИИ | Tab: Камера | R: Рестарт`
 	hintsLabel.Parent = bar
 
 	-- Scrollable robot selector row (1..N) + prev/next buttons
@@ -130,6 +130,7 @@ task.defer(function()
 
 	local listLayout = Instance.new("UIListLayout")
 	listLayout.FillDirection = Enum.FillDirection.Horizontal
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	listLayout.Padding = UDim.new(0, 4)
 	listLayout.Parent = selectorRow
 
@@ -172,6 +173,7 @@ task.defer(function()
 	for i, spec in allRobots do
 		local btn = Instance.new("TextButton")
 		btn.Name = spec.id
+		btn.LayoutOrder = i
 		btn.Size = UDim2.fromOffset(78, 20)
 		btn.BackgroundColor3 = if i == 1 then Color3.fromRGB(37, 99, 235) else Color3.fromRGB(30, 41, 59)
 		btn.Font = Enum.Font.GothamSemibold
@@ -234,6 +236,69 @@ task.defer(function()
 	resetCorner.CornerRadius = UDim.new(0, 6)
 	resetCorner.Parent = resetBtn
 
+	-- AI opponent switcher & difficulty controls
+	local aiRobotIdx = 2
+	local aiDifficulties = { "easy", "normal", "pro" }
+	local aiDiffIdx = 2
+	local diffLabels: { [string]: string } = {
+		easy = "Easy",
+		normal = "Normal",
+		pro = "Pro",
+	}
+
+	local aiBotBtn = Instance.new("TextButton")
+	aiBotBtn.Name = "AiRobotButton"
+	aiBotBtn.Size = UDim2.fromOffset(136, 20)
+	aiBotBtn.Position = UDim2.fromOffset(12, 72)
+	aiBotBtn.BackgroundColor3 = Color3.fromRGB(30, 58, 138)
+	aiBotBtn.Font = Enum.Font.GothamSemibold
+	aiBotBtn.TextSize = 10
+	aiBotBtn.TextColor3 = Color3.new(1, 1, 1)
+	aiBotBtn.Text = `ИИ: {if allRobots[aiRobotIdx] then allRobots[aiRobotIdx].name else "Bot"}`
+	aiBotBtn.Parent = bar
+	local aiBotCorner = Instance.new("UICorner")
+	aiBotCorner.CornerRadius = UDim.new(0, 4)
+	aiBotCorner.Parent = aiBotBtn
+
+	local aiDiffBtn = Instance.new("TextButton")
+	aiDiffBtn.Name = "AiDiffButton"
+	aiDiffBtn.Size = UDim2.fromOffset(132, 20)
+	aiDiffBtn.Position = UDim2.fromOffset(154, 72)
+	aiDiffBtn.BackgroundColor3 = Color3.fromRGB(71, 85, 105)
+	aiDiffBtn.Font = Enum.Font.GothamBold
+	aiDiffBtn.TextSize = 10
+	aiDiffBtn.TextColor3 = Color3.new(1, 1, 1)
+	aiDiffBtn.Text = "Сложность: Normal"
+	aiDiffBtn.Parent = bar
+	local aiDiffCorner = Instance.new("UICorner")
+	aiDiffCorner.CornerRadius = UDim.new(0, 4)
+	aiDiffCorner.Parent = aiDiffBtn
+
+	local function selectAiRobotByIndex(idx: number): ()
+		local count = #allRobots
+		if count == 0 then
+			return
+		end
+		aiRobotIdx = ((idx - 1) % count) + 1
+		local spec = allRobots[aiRobotIdx]
+		if spec then
+			aiBotBtn.Text = `ИИ: {spec.name}`
+			selectRemote:FireServer(spec.id, "blue", nil)
+		end
+	end
+
+	local function cycleAiDifficulty(): ()
+		aiDiffIdx = (aiDiffIdx % #aiDifficulties) + 1
+		local diff = aiDifficulties[aiDiffIdx]
+		aiDiffBtn.Text = `Сложность: {diffLabels[diff] or diff}`
+		selectRemote:FireServer(nil, nil, diff)
+	end
+
+	aiBotBtn.Activated:Connect(function()
+		selectAiRobotByIndex(aiRobotIdx + 1)
+	end)
+	aiDiffBtn.Activated:Connect(cycleAiDifficulty)
+
 	local function toggleCameraMode(): ()
 		chaseCamera = not chaseCamera
 		camBtn.Text = if chaseCamera then "Cam: Chase" else "Cam: Оператор"
@@ -279,6 +344,10 @@ task.defer(function()
 			selectRobotByIndex(selectedIdx - 1)
 		elseif input.KeyCode == Enum.KeyCode.RightBracket then
 			selectRobotByIndex(selectedIdx + 1)
+		elseif input.KeyCode == Enum.KeyCode.Comma then
+			selectAiRobotByIndex(aiRobotIdx - 1)
+		elseif input.KeyCode == Enum.KeyCode.Period then
+			selectAiRobotByIndex(aiRobotIdx + 1)
 		elseif input.KeyCode == Enum.KeyCode.Tab then
 			toggleCameraMode()
 		elseif input.KeyCode == Enum.KeyCode.R then
@@ -333,20 +402,39 @@ task.defer(function()
 	end
 	local fxPoolCursor = 0
 
+	local shakeAmount = 0
+
 	impactRemote.OnClientEvent:Connect(function(ev: any)
 		if typeof(ev) ~= "table" or typeof(ev.position) ~= "Vector3" then
 			return
 		end
+		local energyJ = if typeof(ev.energyJ) == "number" then ev.energyJ else 1000
+		local ratio = math.clamp(energyJ / 16000, 0.15, 1.5)
+
 		fxPoolCursor = (fxPoolCursor % FX_POOL_SIZE) + 1
 		local node = fxPool[fxPoolCursor]
 		node.token += 1
 		local currentToken = node.token
 
 		node.part.Position = ev.position
+		node.light.Brightness = 2 + ratio * 6
+		node.light.Range = 8 + ratio * 10
+		node.light.Color = if energyJ > 10000
+			then Color3.fromRGB(255, 245, 200)
+			else Color3.fromRGB(255, 185, 80)
 		node.light.Enabled = true
-		node.emitter:Emit(14)
+		node.emitter.Speed = NumberRange.new(10 + ratio * 10, 18 + ratio * 22)
+		node.emitter:Emit(math.clamp(math.round(8 + ratio * 28), 8, 45))
 
-		task.delay(0.12, function()
+		-- Trigger energy-scaled camera shake based on distance to player's robot
+		local model = findPlayerRobotModel()
+		if model and model.PrimaryPart then
+			local dist = (model.PrimaryPart.Position - ev.position).Magnitude
+			local proximity = math.clamp(1 - dist / 45, 0.15, 1.0)
+			shakeAmount = math.min(1.8, math.max(shakeAmount, ratio * 0.9 * proximity))
+		end
+
+		task.delay(0.10 + ratio * 0.06, function()
 			if node.token == currentToken then
 				node.light.Enabled = false
 			end
@@ -356,6 +444,7 @@ task.defer(function()
 	RunService.RenderStepped:Connect(function(dt: number)
 		local model = findPlayerRobotModel()
 		if not model then
+			shakeAmount = 0
 			telemetryLabel.Text = "Ожидание спавна робота..."
 			return
 		end
@@ -367,10 +456,23 @@ task.defer(function()
 		local energyAttr = model:GetAttribute("WeaponEnergyJ")
 		local invertedAttr = model:GetAttribute("Inverted") == true
 		local failsafeAttr = model:GetAttribute("Failsafe") == true
+		local wheelsLost = tonumber(model:GetAttribute("WheelsLost")) or 0
+		local boostActive = model:GetAttribute("BoostActive") == true
+		local boostCd = tonumber(model:GetAttribute("BoostCooldown")) or 0
 
 		InputController.setRobotInverted(invertedAttr)
 
 		local flags = ""
+		if boostActive then
+			flags ..= " | BOOST!"
+		elseif boostCd > 0.1 then
+			flags ..= ` | Boost {string.format("%.1f", boostCd)}с`
+		else
+			flags ..= " | Boost OK"
+		end
+		if wheelsLost > 0 then
+			flags ..= ` | -{wheelsLost} кол.`
+		end
 		if invertedAttr then
 			flags ..= " | ПЕРЕВЁРНУТ"
 		end
@@ -379,6 +481,12 @@ task.defer(function()
 		end
 
 		telemetryLabel.Text = `{tostring(nameAttr or "Bot")} · HP: {math.round(tonumber(hpAttr) or 0)}/{tonumber(maxHpAttr) or 100} · {tonumber(rpmAttr) or 0} RPM ({string.format("%.1f", (tonumber(energyAttr) or 0) / 1000)} кДж){flags}`
+
+		if shakeAmount > 0.01 then
+			shakeAmount = math.max(0, shakeAmount - dt * 3.8)
+		else
+			shakeAmount = 0
+		end
 
 		if chaseCamera then
 			local chassis = model.PrimaryPart
@@ -392,7 +500,14 @@ task.defer(function()
 				else
 					flatFwd = flatFwd.Unit
 				end
-				local targetCamPos = chassis.Position - flatFwd * 14 + Vector3.new(0, 7.5, 0)
+				local shakeOffset = if shakeAmount > 0
+					then Vector3.new(
+						(math.random() - 0.5) * shakeAmount,
+						(math.random() - 0.5) * shakeAmount,
+						(math.random() - 0.5) * shakeAmount
+					)
+					else Vector3.zero
+				local targetCamPos = chassis.Position - flatFwd * 14 + Vector3.new(0, 7.5, 0) + shakeOffset
 				local targetLook = chassis.Position + flatFwd * 4 + Vector3.new(0, 1, 0)
 				local alpha = math.clamp(dt * 8, 0, 1)
 				camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(targetCamPos, targetLook), alpha)
