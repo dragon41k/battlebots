@@ -257,7 +257,11 @@ local function attachWeaponGlowLight(weaponPart: BasePart?, accentColor: Color3)
 	return light
 end
 
-local function attachWeaponTrail(targetPart: BasePart?, accentColor: Color3): Trail?
+local function attachWeaponTrail(
+	targetPart: BasePart?,
+	accentColor: Color3,
+	weaponType: Types.WeaponType?
+): Trail?
 	if not targetPart then
 		return nil
 	end
@@ -267,23 +271,51 @@ local function attachWeaponTrail(targetPart: BasePart?, accentColor: Color3): Tr
 	end
 
 	local s = targetPart.Size
-	local offsetVec: Vector3
-	if s.X >= s.Y and s.X >= s.Z then
-		offsetVec = Vector3.new(s.X * 0.48, 0, 0)
-	elseif s.Y >= s.Z then
-		offsetVec = Vector3.new(0, s.Y * 0.48, 0)
+	local att0Pos: Vector3
+	local att1Pos: Vector3
+	if
+		weaponType == "vert_spinner"
+		or weaponType == "punch_drum"
+		or weaponType == "hammersaw"
+		or weaponType == "lifter_spinner"
+	then
+		local r = math.max(s.Y, s.Z) * 0.5
+		if r < 0.35 then
+			r = 0.44
+		end
+		att0Pos = Vector3.new(0, r * 0.98, 0)
+		att1Pos = Vector3.new(0, r * 0.52, 0)
+	elseif weaponType == "horiz_spinner" then
+		if s.X >= s.Y and s.X >= s.Z then
+			local r = s.X * 0.5
+			att0Pos = Vector3.new(r * 0.98, 0, 0)
+			att1Pos = Vector3.new(r * 0.52, 0, 0)
+		else
+			local r = math.max(s.Y, s.Z) * 0.5
+			att0Pos = Vector3.new(0, r * 0.98, 0)
+			att1Pos = Vector3.new(0, r * 0.72, 0)
+		end
 	else
-		offsetVec = Vector3.new(0, 0, s.Z * 0.48)
+		local offsetVec: Vector3
+		if s.X >= s.Y and s.X >= s.Z then
+			offsetVec = Vector3.new(s.X * 0.48, 0, 0)
+		elseif s.Y >= s.Z then
+			offsetVec = Vector3.new(0, s.Y * 0.48, 0)
+		else
+			offsetVec = Vector3.new(0, 0, s.Z * 0.48)
+		end
+		att0Pos = offsetVec
+		att1Pos = -offsetVec
 	end
 
 	local att0 = Instance.new("Attachment")
 	att0.Name = "TrailAtt0"
-	att0.Position = offsetVec
+	att0.Position = att0Pos
 	att0.Parent = targetPart
 
 	local att1 = Instance.new("Attachment")
 	att1.Name = "TrailAtt1"
-	att1.Position = -offsetVec
+	att1.Position = att1Pos
 	att1.Parent = targetPart
 
 	local trail = Instance.new("Trail")
@@ -601,9 +633,11 @@ local function detailChassis(
 		local statusLed = makePart(`RearLed{side}`, Vector3.new(0.24, 0.08, 0.08), slotColor, Enum.Material.Neon, model)
 		weldDecor(chassis, statusLed, CFrame.new(side * (w * 0.34), h * 0.44, l * 0.48))
 
-		-- Twin bright front headlights
-		local headlight = makePart(`Headlight{side}`, Vector3.new(0.22, 0.09, 0.08), Color3.fromRGB(224, 242, 254), Enum.Material.Neon, model)
-		weldDecor(chassis, headlight, CFrame.new(side * (w * 0.30), h * 0.22, -l * 0.49))
+		-- Twin bright front headlights (skip on 360° shells and HUGE angry face)
+		if not spec.fullBody360 and not spec.highClearance then
+			local headlight = makePart(`Headlight{side}`, Vector3.new(0.22, 0.09, 0.08), Color3.fromRGB(224, 242, 254), Enum.Material.Neon, model)
+			weldDecor(chassis, headlight, CFrame.new(side * (w * 0.30), h * 0.22, -l * 0.49))
+		end
 	end
 
 	-- 4 brass deck bolts for mechanical realism
@@ -633,6 +667,8 @@ local function detailChassis(
 		and spec.weaponType ~= "hammersaw"
 		and spec.weaponType ~= "crusher"
 		and spec.weaponType ~= "lifter_spinner"
+		and spec.weaponType ~= "flipper"
+		and spec.id ~= "grom_oh"
 	then
 		for _, side in { -1, 1 } do
 			local post = makePart(`RollPost{side}`, Vector3.new(0.10, 0.34, 0.12), TITANIUM, Enum.Material.Metal, model)
@@ -1388,7 +1424,7 @@ function RobotModelBuilder.buildProcedural(
 	local smokeEmitter, sparkEmitter, boostEmitter = attachEmitters(chassis)
 	local glowTarget = weaponResult.sawDisc or weaponResult.weaponPart
 	local weaponGlowLight = attachWeaponGlowLight(glowTarget, spec.accentColor)
-	local weaponTrail = attachWeaponTrail(glowTarget, spec.accentColor)
+	local weaponTrail = attachWeaponTrail(glowTarget, spec.accentColor, spec.weaponType)
 	local hpBarFill, statusLabel, heatBarFill = attachHudBillboard(chassis, spec, slotColor)
 
 	return {

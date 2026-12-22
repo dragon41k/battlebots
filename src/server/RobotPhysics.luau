@@ -850,7 +850,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				local posB = target.chassis.Position
 				local delta = posB - posA
 				local dist = delta.Magnitude
-				if dist < 1.85 * scale and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.65 then
+				if dist < getMeleeReachStuds(attacker, target, 1.0, scale) and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.65 then
 					applyDamageAndDetach(target, tickDmg, fwdA + Vector3.new(0, 0.4, 0), attacker.id)
 					attacker.damageDealt += tickDmg
 					attacker.aggressionHits += 1

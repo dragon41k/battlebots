@@ -260,7 +260,7 @@ local function buildFromImportedModel(
 	local smokeEmitter, sparkEmitter, boostEmitter = RobotModelBuilder.attachEmitters(physicsChassis)
 	local glowTarget = sawDisc or weaponPart
 	local weaponGlowLight = RobotModelBuilder.attachWeaponGlowLight(glowTarget, spec.accentColor)
-	local weaponTrail = RobotModelBuilder.attachWeaponTrail(glowTarget, spec.accentColor)
+	local weaponTrail = RobotModelBuilder.attachWeaponTrail(glowTarget, spec.accentColor, spec.weaponType)
 	local hpBarFill, statusLabel, heatBarFill = RobotModelBuilder.attachHudBillboard(physicsChassis, spec, Types.SLOT_COLORS[slot])
 
 	return {

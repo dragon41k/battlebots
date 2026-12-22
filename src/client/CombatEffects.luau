@@ -1,5 +1,6 @@
 --!strict
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
@@ -29,6 +30,7 @@ local lastCalloutAt = 0
 local impactPool: { ImpactNode } = {}
 local impactCursor = 0
 local ringPool: { Part } = {}
+local ringTweens: { [Part]: Tween } = {}
 local ringCursor = 0
 local vfxFolder: Folder? = nil
 local watchedRobots: { [Model]: boolean } = {}
@@ -54,12 +56,19 @@ local function findPlayerRobotModel(): Model?
 	if not folder then
 		return nil
 	end
+	local localPlayer = Players.LocalPlayer
+	local fallbackRed: Model? = nil
 	for _, child in folder:GetChildren() do
-		if child:IsA("Model") and child:GetAttribute("Slot") == "red" then
-			return child
+		if child:IsA("Model") then
+			if localPlayer and child:GetAttribute("OwnerUserId") == localPlayer.UserId then
+				return child
+			end
+			if child:GetAttribute("Slot") == "red" then
+				fallbackRed = child
+			end
 		end
 	end
-	return nil
+	return fallbackRed
 end
 
 local function spawnShockwave(pos: Vector3, startDiam: number, endDiam: number, color: Color3, duration: number): ()
@@ -68,6 +77,10 @@ local function spawnShockwave(pos: Vector3, startDiam: number, endDiam: number, 
 	end
 	ringCursor = (ringCursor % #ringPool) + 1
 	local ring = ringPool[ringCursor]
+	local prevTween = ringTweens[ring]
+	if prevTween then
+		prevTween:Cancel()
+	end
 	ring.Color = color
 	ring.Size = Vector3.new(0.14, startDiam, startDiam)
 	ring.CFrame = CFrame.new(pos.X, math.max(0.18, pos.Y), pos.Z) * CFrame.Angles(0, 0, math.pi / 2)
@@ -81,6 +94,7 @@ local function spawnShockwave(pos: Vector3, startDiam: number, endDiam: number, 
 			Transparency = 1,
 		}
 	)
+	ringTweens[ring] = tw
 	tw:Play()
 end
 

@@ -553,6 +553,9 @@ task.defer(function()
 		updateCard(redModel, redNameLbl, redHpLbl, redHpFill, redHeatFill, Color3.fromRGB(239, 68, 68), " (ТЫ)")
 		updateCard(blueModel, blueNameLbl, blueHpLbl, blueHpFill, blueHeatFill, Color3.fromRGB(59, 130, 246), ` [{diffText}]`)
 
+		local shakeOffset = CombatEffects.getCameraShakeOffset(dt)
+		local impactFov = CombatEffects.getFovBoost(dt)
+
 		if not redModel then
 			telemetryLabel.Text = "Ожидание спавна робота..."
 			return
@@ -599,9 +602,6 @@ task.defer(function()
 		end
 
 		telemetryLabel.Text = `{tostring(nameAttr or "Bot")} · HP: {math.round(tonumber(hpAttr) or 0)}/{tonumber(maxHpAttr) or 100} · {tonumber(rpmAttr) or 0} RPM ({string.format("%.1f", (tonumber(energyAttr) or 0) / 1000)} кДж){flags}`
-
-		local shakeOffset = CombatEffects.getCameraShakeOffset(dt)
-		local impactFov = CombatEffects.getFovBoost(dt)
 
 		if chaseCamera then
 			local chassis = redModel.PrimaryPart
