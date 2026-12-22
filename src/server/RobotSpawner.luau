@@ -258,8 +258,10 @@ local function buildFromImportedModel(
 	end
 
 	local smokeEmitter, sparkEmitter, boostEmitter = RobotModelBuilder.attachEmitters(physicsChassis)
-	local weaponGlowLight = RobotModelBuilder.attachWeaponGlowLight(sawDisc or weaponPart, spec.accentColor)
-	local hpBarFill, statusLabel = RobotModelBuilder.attachHudBillboard(physicsChassis, spec, Types.SLOT_COLORS[slot])
+	local glowTarget = sawDisc or weaponPart
+	local weaponGlowLight = RobotModelBuilder.attachWeaponGlowLight(glowTarget, spec.accentColor)
+	local weaponTrail = RobotModelBuilder.attachWeaponTrail(glowTarget, spec.accentColor)
+	local hpBarFill, statusLabel, heatBarFill = RobotModelBuilder.attachHudBillboard(physicsChassis, spec, Types.SLOT_COLORS[slot])
 
 	return {
 		model = clone,
@@ -274,11 +276,13 @@ local function buildFromImportedModel(
 		dashEmitter = dashEmitter,
 		boostEmitter = boostEmitter,
 		weaponGlowLight = weaponGlowLight,
+		weaponTrail = weaponTrail,
 		wheels = wheels,
 		detachableParts = detachableParts,
 		smokeEmitter = smokeEmitter,
 		sparkEmitter = sparkEmitter,
 		hpBarFill = hpBarFill,
+		heatBarFill = heatBarFill,
 		statusLabel = statusLabel,
 		slot = slot,
 		spec = spec,

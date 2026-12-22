@@ -13,6 +13,7 @@ local RobotCatalog = require(Shared:WaitForChild("RobotCatalog"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local InputController = require(script.Parent:WaitForChild("InputController"))
+local CombatEffects = require(script.Parent:WaitForChild("CombatEffects"))
 
 task.defer(function()
 	-- Automatically step aside if Track B's CameraController is present
@@ -27,47 +28,194 @@ task.defer(function()
 
 	InputController.start()
 	InputController.setPilotMode(true)
+	CombatEffects.start()
 
 	local selectRemote = Remotes.getEvent("SelectRobot")
 	local tapOutRemote = Remotes.getEvent("TapOut")
-	local impactRemote = Remotes.getEvent("ImpactFX")
 
 	local allRobots = RobotCatalog.getAllRobots()
 	local chaseCamera = true
 
-	local function findPlayerRobotModel(): Model?
+	local function findRobotModelBySlot(slotName: string): Model?
 		local folder = Workspace:FindFirstChild("BattleBotsRobots")
 		if not folder then
 			return nil
 		end
 		for _, child in folder:GetChildren() do
-			if child:IsA("Model") and child:GetAttribute("Slot") == "red" then
+			if child:IsA("Model") and child:GetAttribute("Slot") == slotName then
 				return child
 			end
 		end
 		return nil
 	end
 
-	-- Compact bottom sandbox HUD bar
 	local playerGui = player:WaitForChild("PlayerGui")
 	local hudGui = Instance.new("ScreenGui")
 	hudGui.Name = "BattleBotsSandboxHud"
 	hudGui.ResetOnSpawn = false
 	hudGui.Parent = playerGui
 
+	-- Top Broadcast VS Banner
+	local vsBar = Instance.new("Frame")
+	vsBar.Name = "TopVsBar"
+	vsBar.AnchorPoint = Vector2.new(0.5, 0)
+	vsBar.Position = UDim2.new(0.5, 0, 0, 12)
+	vsBar.Size = UDim2.fromOffset(620, 62)
+	vsBar.BackgroundTransparency = 1
+	vsBar.Parent = hudGui
+
+	local function makeFighterCard(name: string, pos: UDim2, teamColor: Color3, alignRight: boolean)
+		local card = Instance.new("Frame")
+		card.Name = name
+		card.Position = pos
+		card.Size = UDim2.fromOffset(278, 56)
+		card.BackgroundColor3 = Color3.fromRGB(12, 18, 32)
+		card.BackgroundTransparency = 0.14
+		card.BorderSizePixel = 0
+		card.Parent = vsBar
+
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 10)
+		c.Parent = card
+
+		local g = Instance.new("UIGradient")
+		g.Rotation = 90
+		g.Color = ColorSequence.new(Color3.fromRGB(28, 38, 62), Color3.fromRGB(10, 14, 24))
+		g.Parent = card
+
+		local st = Instance.new("UIStroke")
+		st.Color = teamColor
+		st.Thickness = 1.6
+		st.Transparency = 0.2
+		st.Parent = card
+
+		local topLine = Instance.new("Frame")
+		topLine.Size = UDim2.new(1, -16, 0, 2)
+		topLine.Position = UDim2.fromOffset(8, 0)
+		topLine.BackgroundColor3 = teamColor
+		topLine.BorderSizePixel = 0
+		topLine.Parent = card
+
+		local nameLabel = Instance.new("TextLabel")
+		nameLabel.Size = UDim2.new(1, -96, 0, 20)
+		nameLabel.Position = if alignRight then UDim2.fromOffset(84, 6) else UDim2.fromOffset(12, 6)
+		nameLabel.BackgroundTransparency = 1
+		nameLabel.Font = Enum.Font.GothamBlack
+		nameLabel.TextSize = 14
+		nameLabel.TextColor3 = Color3.new(1, 1, 1)
+		nameLabel.TextXAlignment = if alignRight then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
+		nameLabel.Text = "..."
+		nameLabel.Parent = card
+
+		local hpLabel = Instance.new("TextLabel")
+		hpLabel.Size = UDim2.fromOffset(72, 18)
+		hpLabel.Position = if alignRight then UDim2.fromOffset(10, 7) else UDim2.new(1, -82, 0, 7)
+		hpLabel.BackgroundTransparency = 1
+		hpLabel.Font = Enum.Font.Code
+		hpLabel.TextSize = 12
+		hpLabel.TextColor3 = Color3.fromRGB(226, 232, 240)
+		hpLabel.TextXAlignment = if alignRight then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+		hpLabel.Text = "100/100"
+		hpLabel.Parent = card
+
+		local hpBg = Instance.new("Frame")
+		hpBg.Size = UDim2.new(1, -24, 0, 12)
+		hpBg.Position = UDim2.fromOffset(12, 28)
+		hpBg.BackgroundColor3 = Color3.fromRGB(22, 30, 46)
+		hpBg.BorderSizePixel = 0
+		hpBg.Parent = card
+		local hpBgC = Instance.new("UICorner")
+		hpBgC.CornerRadius = UDim.new(1, 0)
+		hpBgC.Parent = hpBg
+
+		local hpFill = Instance.new("Frame")
+		hpFill.AnchorPoint = if alignRight then Vector2.new(1, 0) else Vector2.new(0, 0)
+		hpFill.Position = if alignRight then UDim2.fromScale(1, 0) else UDim2.fromScale(0, 0)
+		hpFill.Size = UDim2.fromScale(1, 1)
+		hpFill.BackgroundColor3 = teamColor
+		hpFill.BorderSizePixel = 0
+		hpFill.Parent = hpBg
+		local hpFillC = Instance.new("UICorner")
+		hpFillC.CornerRadius = UDim.new(1, 0)
+		hpFillC.Parent = hpFill
+		local hpGrad = Instance.new("UIGradient")
+		hpGrad.Rotation = 90
+		hpGrad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(175, 175, 175))
+		hpGrad.Parent = hpFill
+
+		local subBg = Instance.new("Frame")
+		subBg.Size = UDim2.new(1, -24, 0, 4)
+		subBg.Position = UDim2.fromOffset(12, 44)
+		subBg.BackgroundColor3 = Color3.fromRGB(20, 26, 40)
+		subBg.BorderSizePixel = 0
+		subBg.Parent = card
+
+		local subFill = Instance.new("Frame")
+		subFill.AnchorPoint = if alignRight then Vector2.new(1, 0) else Vector2.new(0, 0)
+		subFill.Position = if alignRight then UDim2.fromScale(1, 0) else UDim2.fromScale(0, 0)
+		subFill.Size = UDim2.fromScale(0, 1)
+		subFill.BackgroundColor3 = Color3.fromRGB(56, 189, 248)
+		subFill.BorderSizePixel = 0
+		subFill.Parent = subBg
+
+		return nameLabel, hpLabel, hpFill, subFill
+	end
+
+	local redNameLbl, redHpLbl, redHpFill, redHeatFill =
+		makeFighterCard("RedCard", UDim2.fromOffset(0, 3), Color3.fromRGB(239, 68, 68), false)
+	local blueNameLbl, blueHpLbl, blueHpFill, blueHeatFill =
+		makeFighterCard("BlueCard", UDim2.fromOffset(342, 3), Color3.fromRGB(59, 130, 246), true)
+
+	local vsBadge = Instance.new("Frame")
+	vsBadge.Name = "VsBadge"
+	vsBadge.AnchorPoint = Vector2.new(0.5, 0.5)
+	vsBadge.Position = UDim2.new(0.5, 0, 0, 31)
+	vsBadge.Size = UDim2.fromOffset(50, 40)
+	vsBadge.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	vsBadge.BorderSizePixel = 0
+	vsBadge.Parent = vsBar
+	local vsC = Instance.new("UICorner")
+	vsC.CornerRadius = UDim.new(0, 10)
+	vsC.Parent = vsBadge
+	local vsSt = Instance.new("UIStroke")
+	vsSt.Color = Color3.fromRGB(250, 204, 21)
+	vsSt.Thickness = 2
+	vsSt.Parent = vsBadge
+	local vsTxt = Instance.new("TextLabel")
+	vsTxt.Size = UDim2.fromScale(1, 1)
+	vsTxt.BackgroundTransparency = 1
+	vsTxt.Font = Enum.Font.GothamBlack
+	vsTxt.TextSize = 18
+	vsTxt.TextColor3 = Color3.fromRGB(253, 224, 71)
+	vsTxt.Text = "VS"
+	vsTxt.Parent = vsBadge
+
+	-- Compact bottom sandbox control dock
 	local bar = Instance.new("Frame")
 	bar.Name = "BottomBar"
 	bar.AnchorPoint = Vector2.new(0.5, 1)
 	bar.Position = UDim2.new(0.5, 0, 1, -12)
 	bar.Size = UDim2.fromOffset(780, 96)
-	bar.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
-	bar.BackgroundTransparency = 0.2
+	bar.BackgroundColor3 = Color3.fromRGB(12, 18, 32)
+	bar.BackgroundTransparency = 0.14
 	bar.BorderSizePixel = 0
 	bar.Parent = hudGui
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 10)
+	corner.CornerRadius = UDim.new(0, 12)
 	corner.Parent = bar
+
+	local barGrad = Instance.new("UIGradient")
+	barGrad.Rotation = 90
+	barGrad.Color = ColorSequence.new(Color3.fromRGB(26, 36, 58), Color3.fromRGB(10, 14, 24))
+	barGrad.Parent = bar
+
+	local topAccent = Instance.new("Frame")
+	topAccent.Size = UDim2.new(1, -24, 0, 2)
+	topAccent.Position = UDim2.fromOffset(12, 0)
+	topAccent.BackgroundColor3 = Color3.fromRGB(56, 189, 248)
+	topAccent.BorderSizePixel = 0
+	topAccent.Parent = bar
 
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = Color3.fromRGB(71, 85, 105)
@@ -98,7 +246,6 @@ task.defer(function()
 	hintsLabel.Text = `WASD | Ctrl: Boost | G: Переворот | Z/C: Стрейф | Space/E: Оружие | [/]: Ты | ,/.: ИИ | Tab: Кам | R: Рестарт`
 	hintsLabel.Parent = bar
 
-	-- Scrollable robot selector row (1..N) + prev/next buttons
 	local selectedIdx = 1
 	local selectorButtons: { TextButton } = {}
 
@@ -237,7 +384,6 @@ task.defer(function()
 	resetCorner.CornerRadius = UDim.new(0, 6)
 	resetCorner.Parent = resetBtn
 
-	-- AI opponent switcher & difficulty controls
 	local aiRobotIdx = 2
 	local aiDifficulties = { "easy", "normal", "pro" }
 	local aiDiffIdx = 2
@@ -305,6 +451,7 @@ task.defer(function()
 		camBtn.Text = if chaseCamera then "Cam: Chase" else "Cam: Оператор"
 		local camera = Workspace.CurrentCamera
 		if camera and not chaseCamera then
+			camera.FieldOfView = 70
 			camera.CameraType = Enum.CameraType.Custom
 			local char = player.Character
 			if char then
@@ -358,112 +505,71 @@ task.defer(function()
 		end
 	end)
 
-	-- Pooled spark/light emitters on impact when EffectsController is not installed
-	local FX_POOL_SIZE = 8
-	local fxPoolFolder = Instance.new("Folder")
-	fxPoolFolder.Name = "SandboxImpactFxPool"
-	fxPoolFolder.Parent = Workspace
-
-	type FxNode = {
-		part: Part,
-		light: PointLight,
-		emitter: ParticleEmitter,
-		token: number,
-	}
-	local fxPool: { FxNode } = {}
-	for i = 1, FX_POOL_SIZE do
-		local p = Instance.new("Part")
-		p.Name = `SparkNode{i}`
-		p.Size = Vector3.new(0.4, 0.4, 0.4)
-		p.Anchored = true
-		p.CanCollide = false
-		p.Transparency = 1
-		p.Parent = fxPoolFolder
-
-		local light = Instance.new("PointLight")
-		light.Color = Color3.fromRGB(255, 190, 90)
-		light.Brightness = 3
-		light.Range = 10
-		light.Enabled = false
-		light.Parent = p
-
-		local emitter = Instance.new("ParticleEmitter")
-		emitter.Enabled = false
-		emitter.Rate = 0
-		emitter.Lifetime = NumberRange.new(0.15, 0.35)
-		emitter.Speed = NumberRange.new(10, 22)
-		emitter.SpreadAngle = Vector2.new(75, 75)
-		emitter.LightEmission = 1
-		emitter.Color = ColorSequence.new(Color3.fromRGB(255, 235, 130), Color3.fromRGB(255, 110, 20))
-		emitter.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.25),
-			NumberSequenceKeypoint.new(1, 0.02),
-		})
-		emitter.Parent = p
-
-		table.insert(fxPool, { part = p, light = light, emitter = emitter, token = 0 })
-	end
-	local fxPoolCursor = 0
-
-	local shakeAmount = 0
-
-	impactRemote.OnClientEvent:Connect(function(ev: any)
-		if typeof(ev) ~= "table" or typeof(ev.position) ~= "Vector3" then
+	local function updateCard(
+		model: Model?,
+		nameLbl: TextLabel,
+		hpLbl: TextLabel,
+		hpFill: Frame,
+		heatFill: Frame,
+		baseColor: Color3,
+		tagSuffix: string
+	): ()
+		if not model then
+			nameLbl.Text = "ОЖИДАНИЕ..."
+			hpLbl.Text = "0/0"
+			hpFill.Size = UDim2.fromScale(0, 1)
+			heatFill.Size = UDim2.fromScale(0, 1)
 			return
 		end
-		local energyJ = if typeof(ev.energyJ) == "number" then ev.energyJ else 1000
-		local ratio = math.clamp(energyJ / 16000, 0.15, 1.5)
+		local hp = math.max(0, tonumber(model:GetAttribute("HP")) or 0)
+		local maxHp = math.max(1, tonumber(model:GetAttribute("MaxHP")) or 100)
+		local heatPct = math.clamp((tonumber(model:GetAttribute("WeaponHeat")) or 0) / 100, 0, 1)
+		local overheated = model:GetAttribute("WeaponOverheated") == true
+		local ratio = math.clamp(hp / maxHp, 0, 1)
 
-		fxPoolCursor = (fxPoolCursor % FX_POOL_SIZE) + 1
-		local node = fxPool[fxPoolCursor]
-		node.token += 1
-		local currentToken = node.token
-
-		node.part.Position = ev.position
-		node.light.Brightness = 2 + ratio * 6
-		node.light.Range = 8 + ratio * 10
-		node.light.Color = if energyJ > 10000
-			then Color3.fromRGB(255, 245, 200)
-			else Color3.fromRGB(255, 185, 80)
-		node.light.Enabled = true
-		node.emitter.Speed = NumberRange.new(10 + ratio * 10, 18 + ratio * 22)
-		node.emitter:Emit(math.clamp(math.round(8 + ratio * 28), 8, 45))
-
-		-- Trigger energy-scaled camera shake based on distance to player's robot
-		local model = findPlayerRobotModel()
-		if model and model.PrimaryPart then
-			local dist = (model.PrimaryPart.Position - ev.position).Magnitude
-			local proximity = math.clamp(1 - dist / 45, 0.15, 1.0)
-			shakeAmount = math.min(1.8, math.max(shakeAmount, ratio * 0.9 * proximity))
+		nameLbl.Text = `{tostring(model:GetAttribute("RobotName") or "Bot")}{tagSuffix}`
+		hpLbl.Text = `{math.round(hp)}/{math.round(maxHp)}`
+		hpFill.Size = UDim2.fromScale(ratio, 1)
+		if ratio > 0.5 then
+			hpFill.BackgroundColor3 = baseColor
+		elseif ratio > 0.25 then
+			hpFill.BackgroundColor3 = Color3.fromRGB(245, 158, 11)
+		else
+			hpFill.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
 		end
 
-		task.delay(0.10 + ratio * 0.06, function()
-			if node.token == currentToken then
-				node.light.Enabled = false
-			end
-		end)
-	end)
+		heatFill.Size = UDim2.fromScale(heatPct, 1)
+		heatFill.BackgroundColor3 = if overheated
+			then Color3.fromRGB(239, 68, 68)
+			elseif heatPct > 0.5 then Color3.fromRGB(245, 158, 11)
+			else Color3.fromRGB(56, 189, 248)
+	end
 
 	RunService.RenderStepped:Connect(function(dt: number)
-		local model = findPlayerRobotModel()
-		if not model then
-			shakeAmount = 0
+		local redModel = findRobotModelBySlot("red")
+		local blueModel = findRobotModelBySlot("blue")
+		local diffText = diffLabels[aiDifficulties[aiDiffIdx]] or "Normal"
+
+		updateCard(redModel, redNameLbl, redHpLbl, redHpFill, redHeatFill, Color3.fromRGB(239, 68, 68), " (ТЫ)")
+		updateCard(blueModel, blueNameLbl, blueHpLbl, blueHpFill, blueHeatFill, Color3.fromRGB(59, 130, 246), ` [{diffText}]`)
+
+		if not redModel then
 			telemetryLabel.Text = "Ожидание спавна робота..."
 			return
 		end
 
-		local nameAttr = model:GetAttribute("RobotName")
-		local hpAttr = model:GetAttribute("HP")
-		local maxHpAttr = model:GetAttribute("MaxHP")
-		local rpmAttr = model:GetAttribute("WeaponRpm")
-		local energyAttr = model:GetAttribute("WeaponEnergyJ")
-		local invertedAttr = model:GetAttribute("Inverted") == true
-		local failsafeAttr = model:GetAttribute("Failsafe") == true
-		local wheelsLost = tonumber(model:GetAttribute("WheelsLost")) or 0
-		local boostActive = model:GetAttribute("BoostActive") == true
-		local boostCd = tonumber(model:GetAttribute("BoostCooldown")) or 0
-		local weaponOverheated = model:GetAttribute("WeaponOverheated") == true
-		local srimechCd = tonumber(model:GetAttribute("SrimechCooldown")) or 0
+		local nameAttr = redModel:GetAttribute("RobotName")
+		local hpAttr = redModel:GetAttribute("HP")
+		local maxHpAttr = redModel:GetAttribute("MaxHP")
+		local rpmAttr = redModel:GetAttribute("WeaponRpm")
+		local energyAttr = redModel:GetAttribute("WeaponEnergyJ")
+		local invertedAttr = redModel:GetAttribute("Inverted") == true
+		local failsafeAttr = redModel:GetAttribute("Failsafe") == true
+		local wheelsLost = tonumber(redModel:GetAttribute("WheelsLost")) or 0
+		local boostActive = redModel:GetAttribute("BoostActive") == true
+		local boostCd = tonumber(redModel:GetAttribute("BoostCooldown")) or 0
+		local weaponOverheated = redModel:GetAttribute("WeaponOverheated") == true
+		local srimechCd = tonumber(redModel:GetAttribute("SrimechCooldown")) or 0
 
 		InputController.setRobotInverted(invertedAttr)
 
@@ -494,14 +600,11 @@ task.defer(function()
 
 		telemetryLabel.Text = `{tostring(nameAttr or "Bot")} · HP: {math.round(tonumber(hpAttr) or 0)}/{tonumber(maxHpAttr) or 100} · {tonumber(rpmAttr) or 0} RPM ({string.format("%.1f", (tonumber(energyAttr) or 0) / 1000)} кДж){flags}`
 
-		if shakeAmount > 0.01 then
-			shakeAmount = math.max(0, shakeAmount - dt * 3.8)
-		else
-			shakeAmount = 0
-		end
+		local shakeOffset = CombatEffects.getCameraShakeOffset(dt)
+		local impactFov = CombatEffects.getFovBoost(dt)
 
 		if chaseCamera then
-			local chassis = model.PrimaryPart
+			local chassis = redModel.PrimaryPart
 			local camera = Workspace.CurrentCamera
 			if chassis and camera then
 				camera.CameraType = Enum.CameraType.Scriptable
@@ -512,17 +615,27 @@ task.defer(function()
 				else
 					flatFwd = flatFwd.Unit
 				end
-				local shakeOffset = if shakeAmount > 0
-					then Vector3.new(
-						(math.random() - 0.5) * shakeAmount,
-						(math.random() - 0.5) * shakeAmount,
-						(math.random() - 0.5) * shakeAmount
-					)
-					else Vector3.zero
-				local targetCamPos = chassis.Position - flatFwd * 14 + Vector3.new(0, 7.5, 0) + shakeOffset
-				local targetLook = chassis.Position + flatFwd * 4 + Vector3.new(0, 1, 0)
-				local alpha = math.clamp(dt * 8, 0, 1)
+
+				local targetCamPos = chassis.Position - flatFwd * 14.5 + Vector3.new(0, 7.6, 0) + shakeOffset
+				local targetLook = chassis.Position + flatFwd * 4.2 + Vector3.new(0, 1.0, 0)
+
+				-- Blend look slightly toward nearby opponent for epic combat framing
+				if blueModel and blueModel.PrimaryPart then
+					local oppPos = blueModel.PrimaryPart.Position
+					if (oppPos - chassis.Position).Magnitude < 35 then
+						targetLook = targetLook:Lerp(oppPos + Vector3.new(0, 0.8, 0), 0.22)
+					end
+				end
+
+				local alpha = math.clamp(dt * 8.5, 0, 1)
 				camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(targetCamPos, targetLook), alpha)
+
+				local vel = chassis.AssemblyLinearVelocity
+				local speed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+				local speedFov = math.clamp(speed / 7.5, 0, 5.5)
+				local boostFov = if boostActive then 8.0 else 0
+				local targetFov = math.clamp(70 + speedFov + boostFov + impactFov, 68, 90)
+				camera.FieldOfView = camera.FieldOfView + (targetFov - camera.FieldOfView) * math.clamp(dt * 10, 0, 1)
 			end
 		end
 	end)

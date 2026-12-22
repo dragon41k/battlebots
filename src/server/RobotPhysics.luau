@@ -205,6 +205,38 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			end
 		end
 
+		local trail = robot.spawned.weaponTrail
+		if trail then
+			local activeTrail = robot.hp > 0
+				and not robot.failsafe
+				and (
+					robot.weaponRpm > 450
+					or robot.weaponLiftRad > 0.12
+					or robot.dashActiveSec > 0
+					or robot.punchActiveSec > 0
+				)
+			trail.Enabled = activeTrail
+			if activeTrail then
+				if robot.weaponOverheated then
+					trail.Color = ColorSequence.new(Color3.fromRGB(255, 220, 120), Color3.fromRGB(239, 68, 68))
+				else
+					trail.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), robot.spec.accentColor)
+				end
+			end
+		end
+
+		local heatFill = robot.spawned.heatBarFill
+		if heatFill then
+			heatFill.Size = UDim2.fromScale(math.clamp(weaponHeat, 0, 1), 1)
+			if robot.weaponOverheated or (robot.spec.weaponType == "flamethrower" and robot.flameOverheated) then
+				heatFill.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+			elseif weaponHeat > 0.5 then
+				heatFill.BackgroundColor3 = Color3.fromRGB(245, 158, 11)
+			else
+				heatFill.BackgroundColor3 = Color3.fromRGB(56, 189, 248)
+			end
+		end
+
 		local fill = robot.spawned.hpBarFill
 		if fill then
 			local ratio = math.clamp(robot.hp / math.max(1, robot.spec.maxHp), 0, 1)
@@ -360,6 +392,9 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		end
 		if robot.spawned.weaponGlowLight then
 			robot.spawned.weaponGlowLight.Enabled = false
+		end
+		if robot.spawned.weaponTrail then
+			robot.spawned.weaponTrail.Enabled = false
 		end
 
 		local smoke = robot.spawned.smokeEmitter

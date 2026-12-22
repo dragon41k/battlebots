@@ -19,11 +19,13 @@ export type BuiltModelResult = {
 	dashEmitter: ParticleEmitter?,
 	boostEmitter: ParticleEmitter?,
 	weaponGlowLight: PointLight?,
+	weaponTrail: Trail?,
 	wheels: { BasePart },
 	detachableParts: { BasePart },
 	smokeEmitter: ParticleEmitter?,
 	sparkEmitter: ParticleEmitter?,
 	hpBarFill: Frame?,
+	heatBarFill: Frame?,
 	statusLabel: TextLabel?,
 	slot: Types.SlotId,
 	spec: Types.RobotSpec,
@@ -255,39 +257,107 @@ local function attachWeaponGlowLight(weaponPart: BasePart?, accentColor: Color3)
 	return light
 end
 
-local function attachHudBillboard(chassis: BasePart, spec: Types.RobotSpec, slotColor: Color3): (Frame, TextLabel)
+local function attachWeaponTrail(targetPart: BasePart?, accentColor: Color3): Trail?
+	if not targetPart then
+		return nil
+	end
+	local existing = targetPart:FindFirstChild("WeaponTrail")
+	if existing and existing:IsA("Trail") then
+		return existing
+	end
+
+	local s = targetPart.Size
+	local offsetVec: Vector3
+	if s.X >= s.Y and s.X >= s.Z then
+		offsetVec = Vector3.new(s.X * 0.48, 0, 0)
+	elseif s.Y >= s.Z then
+		offsetVec = Vector3.new(0, s.Y * 0.48, 0)
+	else
+		offsetVec = Vector3.new(0, 0, s.Z * 0.48)
+	end
+
+	local att0 = Instance.new("Attachment")
+	att0.Name = "TrailAtt0"
+	att0.Position = offsetVec
+	att0.Parent = targetPart
+
+	local att1 = Instance.new("Attachment")
+	att1.Name = "TrailAtt1"
+	att1.Position = -offsetVec
+	att1.Parent = targetPart
+
+	local trail = Instance.new("Trail")
+	trail.Name = "WeaponTrail"
+	trail.Attachment0 = att0
+	trail.Attachment1 = att1
+	trail.FaceCamera = true
+	trail.LightEmission = 1
+	trail.Lifetime = 0.16
+	trail.MinLength = 0.08
+	trail.Enabled = false
+	trail.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.45, accentColor),
+		ColorSequenceKeypoint.new(1, accentColor),
+	})
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.Parent = targetPart
+	return trail
+end
+
+local function attachHudBillboard(chassis: BasePart, spec: Types.RobotSpec, slotColor: Color3): (Frame, TextLabel, Frame)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "RobotOverheadHud"
 	gui.Adornee = chassis
-	gui.Size = UDim2.fromOffset(148, 42)
-	gui.StudsOffset = Vector3.new(0, chassis.Size.Y * 0.5 + 2.0, 0)
+	gui.Size = UDim2.fromOffset(158, 48)
+	gui.StudsOffset = Vector3.new(0, chassis.Size.Y * 0.5 + 2.1, 0)
 	gui.AlwaysOnTop = true
-	gui.MaxDistance = 120
+	gui.MaxDistance = 130
 	gui.Parent = chassis
 
 	local bg = Instance.new("Frame")
 	bg.Name = "Card"
 	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
-	bg.BackgroundTransparency = 0.22
+	bg.BackgroundColor3 = Color3.fromRGB(12, 18, 32)
+	bg.BackgroundTransparency = 0.16
 	bg.BorderSizePixel = 0
 	bg.Parent = gui
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
+	corner.CornerRadius = UDim.new(0, 7)
 	corner.Parent = bg
+
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new(Color3.fromRGB(28, 38, 60), Color3.fromRGB(10, 14, 24))
+	grad.Parent = bg
 
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = slotColor
-	stroke.Thickness = 1.5
+	stroke.Thickness = 1.6
+	stroke.Transparency = 0.15
 	stroke.Parent = bg
+
+	local leftAccent = Instance.new("Frame")
+	leftAccent.Name = "TeamAccent"
+	leftAccent.Size = UDim2.new(0, 3, 1, -10)
+	leftAccent.Position = UDim2.fromOffset(4, 5)
+	leftAccent.BackgroundColor3 = slotColor
+	leftAccent.BorderSizePixel = 0
+	leftAccent.Parent = bg
+	local accCorner = Instance.new("UICorner")
+	accCorner.CornerRadius = UDim.new(1, 0)
+	accCorner.Parent = leftAccent
 
 	local title = Instance.new("TextLabel")
 	title.Name = "Title"
-	title.Size = UDim2.new(1, -8, 0, 18)
-	title.Position = UDim2.fromOffset(4, 2)
+	title.Size = UDim2.new(1, -16, 0, 16)
+	title.Position = UDim2.fromOffset(11, 3)
 	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.GothamBold
+	title.Font = Enum.Font.GothamBlack
 	title.TextSize = 12
 	title.TextColor3 = Color3.new(1, 1, 1)
 	title.TextXAlignment = Enum.TextXAlignment.Left
@@ -296,8 +366,8 @@ local function attachHudBillboard(chassis: BasePart, spec: Types.RobotSpec, slot
 
 	local statusLabel = Instance.new("TextLabel")
 	statusLabel.Name = "Status"
-	statusLabel.Size = UDim2.new(1, -8, 0, 14)
-	statusLabel.Position = UDim2.fromOffset(4, 15)
+	statusLabel.Size = UDim2.new(1, -16, 0, 13)
+	statusLabel.Position = UDim2.fromOffset(11, 17)
 	statusLabel.BackgroundTransparency = 1
 	statusLabel.Font = Enum.Font.Code
 	statusLabel.TextSize = 10
@@ -308,11 +378,14 @@ local function attachHudBillboard(chassis: BasePart, spec: Types.RobotSpec, slot
 
 	local barBg = Instance.new("Frame")
 	barBg.Name = "BarBg"
-	barBg.Size = UDim2.new(1, -8, 0, 6)
-	barBg.Position = UDim2.fromOffset(4, 32)
-	barBg.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+	barBg.Size = UDim2.new(1, -16, 0, 7)
+	barBg.Position = UDim2.fromOffset(11, 32)
+	barBg.BackgroundColor3 = Color3.fromRGB(25, 34, 50)
 	barBg.BorderSizePixel = 0
 	barBg.Parent = bg
+	local barCorner = Instance.new("UICorner")
+	barCorner.CornerRadius = UDim.new(1, 0)
+	barCorner.Parent = barBg
 
 	local fill = Instance.new("Frame")
 	fill.Name = "Fill"
@@ -320,8 +393,26 @@ local function attachHudBillboard(chassis: BasePart, spec: Types.RobotSpec, slot
 	fill.BackgroundColor3 = slotColor
 	fill.BorderSizePixel = 0
 	fill.Parent = barBg
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(1, 0)
+	fillCorner.Parent = fill
 
-	return fill, statusLabel
+	local heatBg = Instance.new("Frame")
+	heatBg.Name = "HeatBg"
+	heatBg.Size = UDim2.new(1, -16, 0, 3)
+	heatBg.Position = UDim2.fromOffset(11, 41)
+	heatBg.BackgroundColor3 = Color3.fromRGB(20, 26, 40)
+	heatBg.BorderSizePixel = 0
+	heatBg.Parent = bg
+
+	local heatFill = Instance.new("Frame")
+	heatFill.Name = "HeatFill"
+	heatFill.Size = UDim2.fromScale(0, 1)
+	heatFill.BackgroundColor3 = Color3.fromRGB(56, 189, 248)
+	heatFill.BorderSizePixel = 0
+	heatFill.Parent = heatBg
+
+	return fill, statusLabel, heatFill
 end
 
 -- Adds multi-tooth carbide teeth around a vertical circular disc spinning around local X.
@@ -504,8 +595,51 @@ local function detailChassis(
 		local exhaust = makeCylinderZ(`RearExhaust{side}`, 0.22, 0.22, DARK_STEEL, Enum.Material.Metal, model)
 		weldDecor(chassis, exhaust, CFrame.new(side * (w * 0.24), h * 0.18, l * 0.54) * CYL_Z_ROT)
 
+		local nozzleGlow = makeCylinderZ(`ExhaustGlow{side}`, 0.06, 0.16, Color3.fromRGB(56, 189, 248), Enum.Material.Neon, model)
+		weldDecor(chassis, nozzleGlow, CFrame.new(side * (w * 0.24), h * 0.18, l * 0.64) * CYL_Z_ROT)
+
 		local statusLed = makePart(`RearLed{side}`, Vector3.new(0.24, 0.08, 0.08), slotColor, Enum.Material.Neon, model)
 		weldDecor(chassis, statusLed, CFrame.new(side * (w * 0.34), h * 0.44, l * 0.48))
+
+		-- Twin bright front headlights
+		local headlight = makePart(`Headlight{side}`, Vector3.new(0.22, 0.09, 0.08), Color3.fromRGB(224, 242, 254), Enum.Material.Neon, model)
+		weldDecor(chassis, headlight, CFrame.new(side * (w * 0.30), h * 0.22, -l * 0.49))
+	end
+
+	-- 4 brass deck bolts for mechanical realism
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			local bolt = makeCylinderY(`DeckBolt{sx}_{sz}`, 0.08, 0.10, BRASS, Enum.Material.Metal, model)
+			weldDecor(chassis, bolt, CFrame.new(sx * (w * 0.33), h * 0.5 + 0.05, sz * (l * 0.25)) * CYL_Y_ROT)
+		end
+	end
+
+	-- Neon belly underglow strip & ground bounce light
+	local underStrip = makePart("UnderglowStrip", Vector3.new(w * 0.72, 0.06, l * 0.66), slotColor, Enum.Material.Neon, model)
+	weldDecor(chassis, underStrip, CFrame.new(0, -h * 0.48, 0))
+
+	local underLight = Instance.new("PointLight")
+	underLight.Name = "UnderglowLight"
+	underLight.Color = slotColor
+	underLight.Brightness = 1.65
+	underLight.Range = 11
+	underLight.Parent = underStrip
+
+	-- Protective roll-bar arch on low-profile non-overhead bots
+	if
+		not spec.fullBody360
+		and not spec.highClearance
+		and spec.weaponType ~= "hammer"
+		and spec.weaponType ~= "hammersaw"
+		and spec.weaponType ~= "crusher"
+		and spec.weaponType ~= "lifter_spinner"
+	then
+		for _, side in { -1, 1 } do
+			local post = makePart(`RollPost{side}`, Vector3.new(0.10, 0.34, 0.12), TITANIUM, Enum.Material.Metal, model)
+			weldDecor(chassis, post, CFrame.new(side * (w * 0.30), h * 0.5 + 0.18, l * 0.24))
+		end
+		local cross = makePart("RollBar", Vector3.new(w * 0.66, 0.10, 0.12), accent, Enum.Material.Metal, model)
+		weldDecor(chassis, cross, CFrame.new(0, h * 0.5 + 0.34, l * 0.24))
 	end
 end
 
@@ -1252,8 +1386,10 @@ function RobotModelBuilder.buildProcedural(
 
 	local weaponResult = buildWeapon(model, chassis, spec, chassisW, chassisH, l)
 	local smokeEmitter, sparkEmitter, boostEmitter = attachEmitters(chassis)
-	local weaponGlowLight = attachWeaponGlowLight(weaponResult.sawDisc or weaponResult.weaponPart, spec.accentColor)
-	local hpBarFill, statusLabel = attachHudBillboard(chassis, spec, slotColor)
+	local glowTarget = weaponResult.sawDisc or weaponResult.weaponPart
+	local weaponGlowLight = attachWeaponGlowLight(glowTarget, spec.accentColor)
+	local weaponTrail = attachWeaponTrail(glowTarget, spec.accentColor)
+	local hpBarFill, statusLabel, heatBarFill = attachHudBillboard(chassis, spec, slotColor)
 
 	return {
 		model = model,
@@ -1268,11 +1404,13 @@ function RobotModelBuilder.buildProcedural(
 		dashEmitter = weaponResult.dashEmitter,
 		boostEmitter = boostEmitter,
 		weaponGlowLight = weaponGlowLight,
+		weaponTrail = weaponTrail,
 		wheels = wheels,
 		detachableParts = detachableParts,
 		smokeEmitter = smokeEmitter,
 		sparkEmitter = sparkEmitter,
 		hpBarFill = hpBarFill,
+		heatBarFill = heatBarFill,
 		statusLabel = statusLabel,
 		slot = slot,
 		spec = spec,
@@ -1282,6 +1420,7 @@ end
 RobotModelBuilder.createWeld = createWeld
 RobotModelBuilder.attachEmitters = attachEmitters
 RobotModelBuilder.attachWeaponGlowLight = attachWeaponGlowLight
+RobotModelBuilder.attachWeaponTrail = attachWeaponTrail
 RobotModelBuilder.attachHudBillboard = attachHudBillboard
 
 return table.freeze(RobotModelBuilder)
