@@ -22,8 +22,8 @@ local Config: GameConfig = {
 	CountdownSec = 3,
 	KoThresholdSec = 10,
 	PinLimitSec = 10,
-	MaxMassKg = 54.4,
-	MaxEnergyJ = 10000,
+	MaxMassKg = 120,
+	MaxEnergyJ = 24000,
 	MaxDimXZ = 1.5,
 	MaxDimY = 1.2,
 }
