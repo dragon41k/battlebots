@@ -31,6 +31,7 @@ export type BuiltModelResult = {
 
 type WeaponBuildResult = {
 	weaponPart: BasePart,
+	sawDisc: BasePart?,
 	weaponMotor: Motor6D,
 	weaponBaseC0: CFrame,
 	secondaryWeaponMotor: Motor6D?,
@@ -518,6 +519,7 @@ local function buildWeapon(
 ): WeaponBuildResult
 	local accent = spec.accentColor
 	local weaponPart: BasePart
+	local sawDiscOut: BasePart? = nil
 	local weaponMotor: Motor6D
 	local baseC0: CFrame
 	local secondaryWeaponMotor: Motor6D? = nil
@@ -844,6 +846,7 @@ local function buildWeapon(
 		local sawRadius = math.max(0.58, h * 0.74)
 		local sawWorldCF = hingeWorldCF * CFrame.new(0, armH * 0.92, -l * 0.54)
 		local sawDisc = buildSawDiscWithTeeth(model, "SawDisc", sawRadius, 0.18, 8, accent, sawWorldCF, nil)
+		sawDiscOut = sawDisc
 
 		weaponMotor, baseC0 = createHingedMotor("WeaponMotor", chassis, weaponPart, hingeWorldCF)
 		secondaryWeaponMotor, secondaryWeaponBaseC0 = createHingedMotor("SecondaryWeaponMotor", weaponPart, sawDisc, sawWorldCF)
@@ -870,6 +873,7 @@ local function buildWeapon(
 		local discRadius = math.max(0.50, h * 0.58)
 		local discWorldCF = hingeWorldCF * CFrame.new(0, 0.06, -armLen - 0.12)
 		local whipDisc = buildSawDiscWithTeeth(model, "SawDisc", discRadius, 0.14, 6, accent, discWorldCF, nil)
+		sawDiscOut = whipDisc
 
 		weaponMotor, baseC0 = createHingedMotor("WeaponMotor", chassis, weaponPart, hingeWorldCF)
 		secondaryWeaponMotor, secondaryWeaponBaseC0 = createHingedMotor("SecondaryWeaponMotor", weaponPart, whipDisc, discWorldCF)
@@ -1073,6 +1077,7 @@ local function buildWeapon(
 
 	return {
 		weaponPart = weaponPart,
+		sawDisc = sawDiscOut,
 		weaponMotor = weaponMotor,
 		weaponBaseC0 = baseC0,
 		secondaryWeaponMotor = secondaryWeaponMotor,
@@ -1247,7 +1252,7 @@ function RobotModelBuilder.buildProcedural(
 
 	local weaponResult = buildWeapon(model, chassis, spec, chassisW, chassisH, l)
 	local smokeEmitter, sparkEmitter, boostEmitter = attachEmitters(chassis)
-	local weaponGlowLight = attachWeaponGlowLight(weaponResult.weaponPart, spec.accentColor)
+	local weaponGlowLight = attachWeaponGlowLight(weaponResult.sawDisc or weaponResult.weaponPart, spec.accentColor)
 	local hpBarFill, statusLabel = attachHudBillboard(chassis, spec, slotColor)
 
 	return {

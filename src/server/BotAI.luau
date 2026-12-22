@@ -35,8 +35,8 @@ local function flatUnit(vec: Vector3, fallback: Vector3): Vector3
 end
 
 function BotAI.new(): BotAIController
-	local backOffTimer = 0
-	local invertedSec = 0
+	local backOffTimers: { [Types.SlotId]: number } = {}
+	local invertedSecs: { [Types.SlotId]: number } = {}
 	local difficulty: Difficulty = "normal"
 
 	local controller: BotAIController = {} :: any
@@ -50,8 +50,8 @@ function BotAI.new(): BotAIController
 	end
 
 	function controller:reset(): ()
-		backOffTimer = 0
-		invertedSec = 0
+		table.clear(backOffTimers)
+		table.clear(invertedSecs)
 	end
 
 	function controller:computeInput(
@@ -81,13 +81,16 @@ function BotAI.new(): BotAIController
 			}
 		end
 
+		local slotId = selfRobot.id
+		local invSec = invertedSecs[slotId] or 0
 		if selfRobot.inverted then
-			invertedSec += dt
+			invSec += dt
 		else
-			invertedSec = 0
+			invSec = 0
 		end
+		invertedSecs[slotId] = invSec
 		local srimechDelay = if difficulty == "easy" then 1.4 else if difficulty == "normal" then 0.55 else 0.25
-		local srimech = selfRobot.inverted and invertedSec >= srimechDelay
+		local srimech = selfRobot.inverted and invSec >= srimechDelay
 
 		local pSelf = selfRobot.chassis.Position
 		local posSelf = Vector3.new(pSelf.X, 0, pSelf.Z)
@@ -103,9 +106,11 @@ function BotAI.new(): BotAIController
 			end
 		end
 
+		local backOffTimer = backOffTimers[slotId] or 0
 		local pinThreshold = if difficulty == "pro" then 5.8 else 6.8
 		if pinSec > pinThreshold and backOffTimer <= 0 then
 			backOffTimer = if difficulty == "pro" then 1.25 else 1.6
+			backOffTimers[slotId] = backOffTimer
 		end
 
 		local pTarget = target.chassis.Position
@@ -192,7 +197,7 @@ function BotAI.new(): BotAIController
 		local targetAngleErr = math.atan2(targetCrossY, targetDot)
 
 		if backOffTimer > 0 then
-			backOffTimer -= dt
+			backOffTimers[slotId] = math.max(0, backOffTimer - dt)
 			return {
 				throttle = -0.85,
 				steer = if angleErr > 0 then -0.4 else 0.4,
@@ -205,50 +210,51 @@ function BotAI.new(): BotAIController
 			}
 		end
 
+		local combinedHalfM = (selfRobot.spec.dimensions.length + target.spec.dimensions.length) * 0.5
 		local weapon = 0
 		if wType == "vert_spinner" or wType == "horiz_spinner" then
 			weapon = 1.0
 		elseif wType == "punch_drum" then
-			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(targetAngleErr) < 0.45) or selfRobot.inverted then
+			if (distStuds < ArenaConfig.toStuds(combinedHalfM + 0.42) and math.abs(targetAngleErr) < 0.45) or selfRobot.inverted then
 				weapon = 1.0
 			elseif distStuds < ArenaConfig.toStuds(4.0) then
 				weapon = 0.4
 			end
 		elseif wType == "lifter_spinner" then
-			if (distStuds < ArenaConfig.toStuds(1.3) and math.abs(targetAngleErr) < 0.48) or selfRobot.inverted then
+			if (distStuds < ArenaConfig.toStuds(combinedHalfM + 0.42) and math.abs(targetAngleErr) < 0.48) or selfRobot.inverted then
 				weapon = 1.0
 			elseif distStuds < ArenaConfig.toStuds(4.0) then
 				weapon = 0.4
 			end
 		elseif wType == "hammersaw" then
-			if (distStuds < ArenaConfig.toStuds(1.35) and math.abs(targetAngleErr) < 0.45) or selfRobot.inverted then
+			if (distStuds < ArenaConfig.toStuds(combinedHalfM + 0.45) and math.abs(targetAngleErr) < 0.45) or selfRobot.inverted then
 				weapon = 1.0
 			elseif distStuds < ArenaConfig.toStuds(4.0) then
 				weapon = 0.4
 			end
 		elseif wType == "crusher" then
-			if distStuds < ArenaConfig.toStuds(1.25) and math.abs(targetAngleErr) < 0.5 then
+			if distStuds < ArenaConfig.toStuds(combinedHalfM + 0.36) and math.abs(targetAngleErr) < 0.5 then
 				weapon = 1.0
 			end
 		elseif wType == "lifter" then
-			if (distStuds < ArenaConfig.toStuds(1.25) and math.abs(targetAngleErr) < 0.5) or selfRobot.inverted then
+			if (distStuds < ArenaConfig.toStuds(combinedHalfM + 0.36) and math.abs(targetAngleErr) < 0.5) or selfRobot.inverted then
 				weapon = 1.0
 			end
 		elseif wType == "flamethrower" then
-			if distStuds < ArenaConfig.toStuds(1.85) and math.abs(targetAngleErr) < 0.55 then
+			if distStuds < ArenaConfig.toStuds(combinedHalfM + 0.95) and math.abs(targetAngleErr) < 0.55 then
 				weapon = 1.0
 			end
 		elseif wType == "dash_ram" then
 			if
 				(
-					distStuds > ArenaConfig.toStuds(1.0)
-					and distStuds < ArenaConfig.toStuds(4.2)
+					distStuds > ArenaConfig.toStuds(combinedHalfM + 0.25)
+					and distStuds < ArenaConfig.toStuds(combinedHalfM + 3.2)
 					and math.abs(targetAngleErr) < 0.28
 				) or selfRobot.inverted
 			then
 				weapon = 1.0
 			end
-		elseif distStuds < ArenaConfig.toStuds(if difficulty == "easy" then 0.95 else 1.15) and math.abs(targetAngleErr) < 0.45 then
+		elseif distStuds < ArenaConfig.toStuds(combinedHalfM + (if difficulty == "easy" then 0.26 else 0.34)) and math.abs(targetAngleErr) < 0.45 then
 			weapon = 1.0
 		elseif selfRobot.inverted and (wType == "flipper" or wType == "hammer") then
 			weapon = 1.0

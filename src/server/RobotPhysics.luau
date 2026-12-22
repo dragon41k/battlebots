@@ -52,6 +52,7 @@ export type PhysicsRobot = {
 	nextShortCircuitAt: number,
 	lastScrapeSparkAt: number,
 	hp: number,
+	lastSyncedHealth: number,
 	inverted: boolean,
 	failsafe: boolean,
 	koTriggered: boolean,
@@ -120,6 +121,11 @@ local function flatUnit(vec: Vector3, fallback: Vector3): Vector3
 	return fallback
 end
 
+local function getMeleeReachStuds(attacker: PhysicsRobot, target: PhysicsRobot, extraMeters: number, scale: number): number
+	local combinedHalfLen = (attacker.spec.dimensions.length + target.spec.dimensions.length) * 0.5
+	return (combinedHalfLen + extraMeters) * scale
+end
+
 function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsController
 	local arenaId: Types.ArenaId = initialArenaId or "expanded_obstacles"
 	local arenaSpec = ArenaConfig.getArenaConfig(arenaId)
@@ -164,6 +170,10 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			else 0
 
 		model:SetAttribute("HP", robot.hp)
+		model:SetAttribute("Health", robot.hp)
+		robot.lastSyncedHealth = robot.hp
+		local immobilized = robot.hp <= 0 or robot.failsafe or (robot.totalInitialWheels > 0 and wheelsLost >= robot.totalInitialWheels)
+		model:SetAttribute("IsImmobilized", immobilized)
 		model:SetAttribute("WeaponRpm", math.round(robot.weaponRpm))
 		model:SetAttribute("WeaponEnergyJ", math.round(energyJ))
 		model:SetAttribute("Inverted", robot.inverted)
@@ -381,7 +391,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				local posB = target.chassis.Position
 				local delta = posB - posA
 				local dist = delta.Magnitude
-				if dist < 1.2 * scale and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.3 then
+				if dist < getMeleeReachStuds(attacker, target, 0.36, scale) and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.3 then
 					local imp = attacker.spec.flipperImpulseNs
 					local massScale = target.chassis.AssemblyMass / math.max(1, target.spec.massKg)
 					local pushImpulse = Vector3.new(
@@ -435,7 +445,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				local posB = target.chassis.Position
 				local delta = posB - posA
 				local dist = delta.Magnitude
-				if dist < 1.15 * scale and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.35 then
+				if dist < getMeleeReachStuds(attacker, target, 0.32, scale) and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.35 then
 					local protected = isHighClearanceProtected(target, attacker)
 					local imp = attacker.spec.flipperImpulseNs * (if protected then 0.45 else 1.0)
 					local verticalMult = if attacker.spec.weaponType == "flipper" then 1.12 else 1.0
@@ -494,7 +504,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				local posB = target.chassis.Position
 				local delta = posB - posA
 				local dist = delta.Magnitude
-				if dist < 1.35 * scale and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.35 then
+				if dist < getMeleeReachStuds(attacker, target, 0.48, scale) and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.35 then
 					local imp = attacker.spec.flipperImpulseNs
 					local massScale = target.chassis.AssemblyMass / math.max(1, target.spec.massKg)
 					target.chassis:ApplyImpulse(
@@ -551,7 +561,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				local posB = target.chassis.Position
 				local delta = posB - posA
 				local dist = delta.Magnitude
-				if dist < 1.25 * scale and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.35 then
+				if dist < getMeleeReachStuds(attacker, target, 0.38, scale) and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.35 then
 					local imp = attacker.spec.flipperImpulseNs
 					local massScale = target.chassis.AssemblyMass / math.max(1, target.spec.massKg)
 					target.chassis:ApplyImpulse(
@@ -607,7 +617,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				local posB = target.chassis.Position
 				local delta = posB - posA
 				local dist = delta.Magnitude
-				if dist < 1.3 * scale and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.35 then
+				if dist < getMeleeReachStuds(attacker, target, 0.44, scale) and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.35 then
 					local imp = attacker.spec.flipperImpulseNs
 					local massScale = target.chassis.AssemblyMass / math.max(1, target.spec.massKg)
 					target.chassis:ApplyImpulse(
@@ -659,12 +669,13 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		local fwdA = attacker.chassis.CFrame.LookVector
 
 		local bestTarget: PhysicsRobot? = nil
-		local bestDist = 1.25 * scale
+		local bestDist = math.huge
 		for _, target in robots do
 			if target.id ~= attacker.id and target.hp > 0 then
 				local delta = target.chassis.Position - posA
 				local dist = delta.Magnitude
-				if dist < bestDist and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.45 then
+				local maxReach = getMeleeReachStuds(attacker, target, 0.38, scale)
+				if dist < maxReach and dist < bestDist and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.45 then
 					bestDist = dist
 					bestTarget = target
 				end
@@ -715,7 +726,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			or activeFailsafe
 			or attacker.inverted
 			or attacker.crushHoldSec <= 0
-			or (target.chassis.Position - attacker.chassis.Position).Magnitude > 1.65 * scale
+			or (target.chassis.Position - attacker.chassis.Position).Magnitude > getMeleeReachStuds(attacker, target, 0.72, scale)
 		then
 			attacker.crushTargetSlot = nil
 			attacker.crushHoldSec = 0
@@ -838,7 +849,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				local posB = target.chassis.Position
 				local delta = posB - posA
 				local dist = delta.Magnitude
-				if dist < 1.25 * scale and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.40 then
+				if dist < getMeleeReachStuds(attacker, target, 0.40, scale) and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.40 then
 					local vB = target.chassis.AssemblyLinearVelocity
 					local relSpeedMps = Vector3.new(vA.X - vB.X, 0, vA.Z - vB.Z).Magnitude / scale
 					local baseDmg = attacker.spec.weaponDamage or 16
@@ -897,7 +908,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 				local posB = target.chassis.Position
 				local delta = posB - posA
 				local dist = delta.Magnitude
-				if dist < 1.3 * scale and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.40 then
+				if dist < getMeleeReachStuds(attacker, target, 0.42, scale) and dist > 0.01 and delta.Unit:Dot(fwdA) > 0.40 then
 					local imp = math.max(220, attacker.spec.flipperImpulseNs) * (0.55 + 0.5 * energyRatio)
 					local massScale = target.chassis.AssemblyMass / math.max(1, target.spec.massKg)
 					target.chassis:ApplyImpulse(
@@ -1192,6 +1203,9 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		local spawnPos = positionStuds or defaultPos
 		local spawnYaw = yawRad or defaultYaw
 		local spawned = RobotSpawner.spawn(slot, robotId, spawnPos, spawnYaw)
+		if ownerPlayer then
+			spawned.model:SetAttribute("OwnerUserId", ownerPlayer.UserId)
+		end
 
 		local physRobot: PhysicsRobot = {
 			id = slot,
@@ -1231,6 +1245,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 			nextShortCircuitAt = os.clock() + 1.0,
 			lastScrapeSparkAt = 0,
 			hp = spawned.spec.maxHp,
+			lastSyncedHealth = spawned.spec.maxHp,
 			inverted = false,
 			failsafe = false,
 			koTriggered = false,
@@ -1358,6 +1373,13 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 		for _, robot in robots do
 			local chassis = robot.chassis
 			if chassis.Parent then
+				-- Accept external hazard damage written to Track B's "Health" attribute (Killsaw/Pulverizer/WallScrew)
+				local extHealth = robot.spawned.model:GetAttribute("Health")
+				if typeof(extHealth) == "number" and extHealth < robot.lastSyncedHealth then
+					local extDmg = robot.lastSyncedHealth - extHealth
+					applyDamageAndDetach(robot, extDmg, Vector3.new(0, 1, 0), nil)
+				end
+
 				local cf = chassis.CFrame
 				local up = cf.UpVector
 				robot.inverted = up.Y < 0
@@ -1570,7 +1592,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 					local yawAlpha = math.clamp(yawErr * 16, -maxAlpha, maxAlpha)
 					chassis:ApplyAngularImpulse(Vector3.new(0, yawAlpha * approxIyy * clampedDt, 0))
 
-					robot.wheelAngleRad += (fwdSpeedStuds / (0.075 * scale)) * clampedDt
+					robot.wheelAngleRad = (robot.wheelAngleRad + (fwdSpeedStuds / (0.075 * scale)) * clampedDt) % (math.pi * 2)
 				elseif grounded then
 					local flatVel = Vector3.new(lv.X, 0, lv.Z)
 					chassis:ApplyImpulse(-flatVel * (4.0 * mass * clampedDt))
@@ -1850,7 +1872,7 @@ function RobotPhysics.new(initialArenaId: Types.ArenaId?): RobotPhysicsControlle
 						motor.C0 = baseC0 * CFrame.Angles(-robot.weaponLiftRad, 0, 0)
 					elseif wType == "dash_ram" then
 						motor.C0 = baseC0 * CFrame.new(0, 0, -robot.weaponLiftRad)
-					else
+					elseif wType ~= "flamethrower" then
 						motor.C0 = baseC0 * CFrame.Angles(robot.weaponLiftRad, 0, 0)
 					end
 				end

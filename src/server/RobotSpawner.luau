@@ -1,5 +1,6 @@
 --!strict
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -180,6 +181,22 @@ local function buildFromImportedModel(
 			weaponMotor = newMotor
 			weaponBaseC0 = newMotor.C0
 		end
+		if secondaryWeaponMotor and sawDisc and weaponPart then
+			local secHingePos = if secondaryWeaponMotor.Part0
+				then (secondaryWeaponMotor.Part0.CFrame * secondaryWeaponMotor.C0).Position
+				else sawDisc.Position
+			secondaryWeaponMotor:Destroy()
+			local secHingeCF = CFrame.new(secHingePos) * (root.CFrame - root.CFrame.Position)
+			local newSec = Instance.new("Motor6D")
+			newSec.Name = "SecondaryWeaponMotor"
+			newSec.Part0 = weaponPart
+			newSec.Part1 = sawDisc
+			newSec.C0 = weaponPart.CFrame:ToObjectSpace(secHingeCF)
+			newSec.C1 = sawDisc.CFrame:ToObjectSpace(secHingeCF)
+			newSec.Parent = weaponPart
+			secondaryWeaponMotor = newSec
+			secondaryWeaponBaseC0 = newSec.C0
+		end
 
 		physicsChassis = root
 	else
@@ -241,7 +258,7 @@ local function buildFromImportedModel(
 	end
 
 	local smokeEmitter, sparkEmitter, boostEmitter = RobotModelBuilder.attachEmitters(physicsChassis)
-	local weaponGlowLight = RobotModelBuilder.attachWeaponGlowLight(weaponPart, spec.accentColor)
+	local weaponGlowLight = RobotModelBuilder.attachWeaponGlowLight(sawDisc or weaponPart, spec.accentColor)
 	local hpBarFill, statusLabel = RobotModelBuilder.attachHudBillboard(physicsChassis, spec, Types.SLOT_COLORS[slot])
 
 	return {
@@ -300,6 +317,12 @@ function RobotSpawner.spawn(
 	model:SetAttribute("RobotName", spec.name)
 	model:SetAttribute("HP", spec.maxHp)
 	model:SetAttribute("MaxHP", spec.maxHp)
+	model:SetAttribute("Health", spec.maxHp)
+	model:SetAttribute("MaxHealth", spec.maxHp)
+	model:SetAttribute("Team", if slot == "red" or slot == "yellow" then "Red" else "Blue")
+	model:SetAttribute("OwnerUserId", 0)
+	model:SetAttribute("IsImmobilized", false)
+	CollectionService:AddTag(model, "BattleBot")
 	model:SetAttribute("WeaponRpm", 0)
 	model:SetAttribute("WeaponEnergyJ", 0)
 	model:SetAttribute("Inverted", false)
